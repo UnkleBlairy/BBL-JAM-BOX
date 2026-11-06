@@ -440,15 +440,34 @@ static uint32_t gbs_base(void)
         ui.bank = (uint8_t)((len - 1u) / 16u);
     return ui.bank * 16u;
 }
+static uint32_t sl_k2, sl_k4, sl_k8;                     /* keys at 1/2, 1/4, 1/8 of lit (a slide's light; sgrid_leds) */
 static uint32_t sgrid_leds(uint32_t *br)                 /* (*br: the trigless steps, breathing) */
 {
     const track_t *t = TSEL;
     uint32_t k, m = 0, len = (uint32_t)t->p[P_SLEN], b, npg = (len + 15u) / 16u, ppg;
+    uint8_t sw8[16] = {0};
     if (fxl_on())
         return fxl_leds(br);
     b = gbs_base();
     uint32_t ph = song.playing && t->seq_idx < len ? t->seq_idx : 0xFFu;
     ppg = ph != 0xFFu ? ph / 16u : 0xFFu;                /* (the page playing) */
+    sl_k2 = sl_k4 = sl_k8 = 0;
+    if (ph != 0xFFu) {                                   /* a slide's steps, playing: each fades out over a beat behind the */
+        uint32_t bs = beat_samples(), step = step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), ph), s;   /* cursor (Blair) */
+        for (s = 0; s < len && s < NSTEP; s++) {
+            uint32_t to = slide[song.sel % NTRK][s].to, q;
+            if (to <= s || to > len)
+                continue;
+            for (q = s; q < to; q++) {
+                uint32_t d = (ph + len - q) % len, e;
+                if (q < b || q >= b + 16u || !d || (q > ph && !t->gb_loop))
+                    continue;                            /* (the cursor's on it, or hasn't been there yet) */
+                e = (d - 1u) * step + (t->seq_pos < step ? t->seq_pos : step - 1u);
+                if (e < bs)
+                    sw8[q - b] = (uint8_t)(e / (bs / 256u + 1u) + 1u);
+            }
+        }
+    }
     for (k = 0; k < 27u; k++) {
         uint32_t p = key_place(k), i = b + p, on;
         if (!key_black(k)) {
@@ -458,6 +477,22 @@ static uint32_t sgrid_leds(uint32_t *br)                 /* (*br: the trigless s
                                                          gb_tc(&t->step[i]) == GB_TC_FILL))) {
                 *br |= 1u << k;                         /* (trigless, FILL: breathing, not lit) */
                 on = i == ph;
+            }
+            if (p < 16u && sw8[p]) {                     /* the slide's light: 1/2, 1/4, 1/8, then as it was; a */
+                uint32_t x = sw8[p], lv = x < 32u ? 0u : x < 64u ? 1u : x < 128u ? 2u : 3u;   /* lit step dips the other way */
+                if (br)
+                    *br &= ~(1u << k);
+                if (on)
+                    lv = 3u - lv;
+                else if (!lv)
+                    lv = 1u;                             /* (its brightest is 1/2: lit is the step playing) */
+                on = lv == 0u;
+                if (lv == 1u)
+                    sl_k2 |= 1u << k;
+                else if (lv == 2u)
+                    sl_k4 |= 1u << k;
+                else if (lv == 3u)
+                    sl_k8 |= 1u << k;
             }
         } else if (p >= GBS_PG && p < GBS_PG + npg) {   /* the page keys: the one shown lit, the one playing */
             on = p - GBS_PG == ui.bank;                  /* (another) breathing; one page: its key breathes playing */
@@ -684,6 +719,7 @@ static uint32_t key_leds(uint32_t *br)                 /* (*br: a layer's keys t
 static void ui_leds(void)
 {
     uint8_t nl[FM1_NCOL] = {0}, nd[FM1_NCOL] = {0}, own[FM1_NCOL] = {0}, og[FM1_NCOL] = {0}, nb[FM1_NCOL] = {0};
+    uint8_t n2[FM1_NCOL] = {0}, n4[FM1_NCOL] = {0};
     uint8_t nm[FM1_NCOL] = {0}, sg[FM1_NCOL] = {0}, sm[FM1_NCOL] = {0}, iv[FM1_NCOL] = {0};
     uint32_t k, c, g, br, beat, sc, sr = 0;
     uint32_t fam = cur_fam(), mode = settings_leds, inv = leds_inv();   /* (1.5.6: INV LO 1, INV HI 2) */
@@ -713,9 +749,10 @@ static void ui_leds(void)
     led_put(nl, panel.btn[B_OCTUP], (int)((k >> 1) & 1u));
     led_put(nb, panel.btn[B_OCTUP], (int)(k & OCT_BREATH));
     led_put(nb, panel.btn[B_OCTDN], (k & OCT_BREATH_DN) != 0u);
+    sl_k2 = sl_k4 = sl_k8 = 0;
     c = key_leds(&br);
     g = !keys_map ? 0u : grid_on() ? grid_glow() : 0u;   /* (key_leds: the grid's map) */
-    beat = 0;
+    beat = sl_k8;
     sc = keys_map ? 0u : scale_leds(&sr);               /* SCALE LEDS: the scale's keys glow, the root's brighter */
     for (k = 0; k < 27u; k++) {
         uint32_t in = (sc >> k) & 1u, rt = (sr >> k) & 1u, idle = !((c >> k) & 1u);
@@ -723,6 +760,8 @@ static void ui_leds(void)
         led_put(keys_map ? own : nl, 14u + k, (int)((c >> k) & 1u));
         led_put(keys_map ? og : nd, 14u + k, keys_map ? (int)((g >> k) & 1u) : !sc || (mode == LEDS_INV && rt));
         led_put(nb, 14u + k, (int)((br >> k) & 1u));
+        led_put(n2, 14u + k, (int)((sl_k2 >> k) & 1u));
+        led_put(n4, 14u + k, (int)((sl_k4 >> k) & 1u));
         if (!sc)
             continue;
         led_put(sg, 14u + k, mode == LEDS_INV ? !in && idle : (int)in);   /* (INV: the active ones dark) */
@@ -755,6 +794,8 @@ static void ui_leds(void)
         fm1_led_dim[c] = nd[c];
         fm1_led_breath[c] = nb[c];
         fm1_led_mid[c] = nm[c];
+        fm1_led_k2[c] = n2[c];
+        fm1_led_k4[c] = n4[c];
     }
     for (c = 0; c < FM1_NCOL; c++)
         fm1_led[c] = nl[c];
