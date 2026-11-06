@@ -630,6 +630,16 @@ static uint32_t jam_make(uint8_t *out)                  /* the stream: its lengt
         jam_w(&w, lastc, sizeof lastc);
         jam_w(&w, lastn, sizeof lastn);
     }
+    if (!w.bad) {                                        /* the slides (slide.c; older jams end before them) */
+        for (k = n = 0; k < NTRK * NSTEP; k++)
+            n += slide[k / NSTEP][k % NSTEP].to != 0u;
+        jam_w16(&w, n);
+        for (k = 0; k < NTRK * NSTEP; k++)
+            if (slide[k / NSTEP][k % NSTEP].to) {
+                jam_w16(&w, k);
+                jam_w(&w, &slide[k / NSTEP][k % NSTEP], sizeof(slide_t));
+            }
+    }
     return w.n;
 }
 
@@ -772,6 +782,16 @@ static int jam_apply(uint8_t *in, uint32_t len)
                 lastc[k] = (uint8_t)(lastc[k] > 4u ? 0u : lastc[k]);
         } else {
             jam_r(&r, 0, sz);
+        }
+    }
+    memset(slide, 0, sizeof slide);
+    if (!r.bad && r.n + 2u <= r.cap) {                   /* the slides */
+        n = jam_r16(&r);
+        for (i = 0; i < n && !r.bad; i++) {
+            slide_t sd;
+            uint32_t at = jam_r16(&r);
+            if (jam_r(&r, &sd, sizeof sd) && at < NTRK * NSTEP && sd.to > at % NSTEP + 1u && sd.to <= NSTEP)
+                slide[at / NSTEP][at % NSTEP] = sd;
         }
     }
     for (k = 0; k < NTRK; k++) {                         /* (the first try's SKIP ACCENT SCALE ROOT: gone) */

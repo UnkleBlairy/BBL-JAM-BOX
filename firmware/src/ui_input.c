@@ -68,6 +68,7 @@ static int clip_paste_ready(void);                      /* (below: copy / paste 
 /* SEQ held TM_MS: picking PARAM / LOCKS (seq_pick), as LFO's DEST: it stays when let go (the pages can change) until a
  * knob turned (PARAM for it, seq_knob), a white key (LOCKS, seq_white), or SEQ tapped (cancel: seq_eat, no toggle) */
 static uint8_t seq_pick, seq_eat;
+static int sl_pop(void);
 static void hint_poll(void)
 {
     static uint32_t t0[2];
@@ -92,6 +93,7 @@ static void hint_poll(void)
         seq_pick = 0;
     if (seq_pick)
         h = 1;
+    (void)sl_pop();                                     /* (two steps held: they stay when let go) */
     if (!h && clip_paste_ready())
         h = 3;                                          /* (an empty step held, a trig copied) */
     if (h != gb_hint)
@@ -157,6 +159,7 @@ static void cla_clear(int all)
     for (i = 0; i < NSTEP; i++)
         step_clear(&TSEL->step[i]);
     motion_clear(TSEL);                                 /* (its locks and automation too) */
+    memset(slide[song.sel % NTRK], 0, sizeof slide[0]);
     lastc[song.sel % NTRK] = 0;                         /* (new steps: middle C again, till a key is played) */
     ui_message("TRACK CLEARED");
 }
@@ -1048,6 +1051,7 @@ static void gbs_step_off(step_t *st)                     /* the step (its TRIG w
 {
     step_clear(st);
     (void)motion_clear_locks(TSEL, (uint32_t)(st - TSEL->step));
+    sl_forget(song.sel % NTRK, (uint32_t)(st - TSEL->step));
 }
 static void gbs_keep(void)                               /* the step keys held stay on when let go (they were edited) */
 {
@@ -1070,6 +1074,101 @@ static uint64_t gbs_held(void)
             m |= (uint64_t)1 << p;
     }
     return m;
+}
+/* SIMPLE, SEQ mode: two step keys held (one page) HINT_MS, or a knob turned with them: the slide between them (slide.c).
+ * TYPE (OFF PITCH PARAM BOTH), CURVE (log .. linear .. exp), MODE (SMOOTH STEP). Both steps stay when let go */
+static uint32_t sl_t0;
+static uint8_t sl_open;                                  /* the menu is up (it stays till the two steps change) */
+static uint8_t sl_dty;                                   /* the mode and curve kept till TYPE turns the slide on */
+static int8_t sl_dcv;
+static int sl_pair(uint32_t *a, uint32_t *b)
+{
+    uint64_t h = fxl_on() ? 0u : gbs_held();
+    uint32_t i, n = 0;
+    for (i = 0; h && i < NSTEP; i++)
+        if ((h >> i) & 1u) {
+            if (!n)
+                *a = i;
+            else
+                *b = i;
+            n++;
+        }
+    return n == 2u;
+}
+static int sl_pop(void)
+{
+    uint32_t a, b;
+    if (!sl_pair(&a, &b)) {
+        sl_t0 = 0;
+        sl_open = 0;
+        return 0;
+    }
+    if (!sl_t0)
+        sl_t0 = fm1_ms | 1u;
+    if ((int32_t)(fm1_ms - sl_t0) >= (int32_t)HINT_MS)
+        sl_open = 1;
+    if (sl_open)
+        gbs_keep();
+    return sl_open;
+}
+static int sl_knob(uint32_t k, int32_t s)
+{
+    uint32_t a, b, tk = song.sel % NTRK, on, ty, st;
+    int32_t cv;
+    if (!sl_pair(&a, &b))
+        return 0;
+    sl_open = 1;                                         /* (a turn opens it at once) */
+    gbs_keep();
+    on = slide[tk][a].to == b + 1u;
+    ty = on ? slide[tk][a].ty & 3u : 0u;
+    st = on ? slide[tk][a].ty & SL_STEP : sl_dty;
+    cv = on ? slide[tk][a].curve : sl_dcv;
+    if (k == 0u)
+        ty = (uint32_t)clamp((int32_t)ty + (s > 0 ? 1 : -1), 0, 3);
+    else if (k == 1u)
+        cv = clamp(cv + accel(EN_K1 + k, s, 127), -64, 63);
+    else if (k == 2u)
+        st = s > 0 ? SL_STEP : 0u;
+    else
+        return 1;
+    sl_dty = (uint8_t)st;
+    sl_dcv = (int8_t)cv;
+    if (ty)
+        sl_set(tk, a, b, ty | st, cv);
+    else if (on)
+        slide[tk][a].to = 0;
+    ui.force = 1;
+    return 1;
+}
+static void sl_view(char *title, uint32_t n, char lab[][8], char val[][12], int16_t *ratio)
+{
+    static const char *const TY[4] = {"OFF", "PITCH", "PARAM", "BOTH"};
+    uint32_t a = 0, b = 0, tk = song.sel % NTRK, on, ty, st, l;
+    int32_t cv;
+    (void)n;
+    if (!sl_pair(&a, &b))
+        return;
+    on = slide[tk][a].to == b + 1u;
+    ty = on ? slide[tk][a].ty & 3u : 0u;
+    st = on ? slide[tk][a].ty & SL_STEP : sl_dty;
+    cv = on ? slide[tk][a].curve : sl_dcv;
+    str_cpy(title, "SLIDE ", 12);
+    fmt_int(title + 6, (int32_t)a + 1);
+    l = str_len(title);
+    title[l] = '>';
+    fmt_int(title + l + 1u, (int32_t)b + 1);
+    str_cpy(lab[0], "TYPE", 8);
+    str_cpy(val[0], TY[ty], 12);
+    ratio[0] = (int16_t)(ty * 1000u / 3u);
+    str_cpy(lab[1], "CURVE", 8);
+    if (cv)
+        fmt_int(val[1], cv);
+    else
+        str_cpy(val[1], "LINEAR", 12);
+    ratio[1] = (int16_t)((cv + 64) * 1000 / 127);
+    str_cpy(lab[2], "MODE", 8);
+    str_cpy(val[2], st ? "STEP" : "SMOOTH", 12);
+    ratio[2] = (int16_t)(st ? 1000 : 0);
 }
 /* SIMPLE, SEQ mode: hold a step + SAVE = copy it (its notes, CHANCE, TRIG, locks); hold an empty one (it came on at the
  * press) + SAVE = paste over it. Not saved, any track (the locks' ids as they were) */
@@ -2433,6 +2532,8 @@ static void ui_input(void)
             continue;
         }
         if (seq_knob(k))                                /* SEQ held + KNOB k: PARAM for it */
+            continue;
+        if (sl_knob(k, s))                              /* two steps held: the slide's knobs */
             continue;
         if (!FELUCCA_SIMPLE && mom_down())              /* (LFO + a knob, MOMENTARY or not: LFO's release opens no page) */
             ui.pg_down &= (uint16_t)~(1u << panel.btn[B_LFO]);

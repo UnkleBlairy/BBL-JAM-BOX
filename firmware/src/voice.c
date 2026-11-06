@@ -290,6 +290,7 @@ static int32_t voice_pitch16(const track_t *t, uint32_t note)
     return n * 16;
 }
 
+static int32_t sl_ph[NTRK];                             /* each track's step slide: how far along, 0..32768 (slide.c) */
 static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int glide)
 {
     const engine_t *e = ENGINES[t->engine];
@@ -297,6 +298,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
     uint32_t ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2];
     int32_t s0 = v->s[0], s1 = v->s[1], s4 = v->s[4], s5 = v->s[5], s6 = v->s[6], s7 = v->s[7];
     uint32_t keep = e->keep;
+    v->sl = 0;
     v->note = (uint8_t)note;
     v->vel = (uint8_t)vel;
     v->gate = 1;
@@ -752,7 +754,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     for (i = 0; i < NVOICE; i++) {
         voice_t *v = &t->v[i];
         vmod_t m;
-        int32_t env, pitch;
+        int32_t env, pitch, sl_f;
         if (!v->active)
             continue;
         {
@@ -776,10 +778,19 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
                 m.amp1 = mulq15(m.amp1, 32767 - mulq15(p[P_LPOL] ? lfo : (lfo + 32768) >> 1, p[P_LD_AMP] * 258));
             if (fade)                                   /* linear to 0 over the fade */
                 m.amp1 = m.amp1 * (int32_t)(t->xf - 1u) / (int32_t)XF_BLOCKS;
+            if (v->sl >= 2u) {                          /* a step slide: the extra notes of a chord fade out or in as they travel */
+                int32_t g = sl_ph[(uint32_t)(t - trk) % NTRK];
+                m.amp1 = mulq15(m.amp1, v->sl == 2u ? 32768 - g : g);
+            }
             m.amp0 = v->env_out;
             v->env_out = m.amp1;
         }
-        if (v->pitch_cur != v->pitch16) {               /* glide */
+        sl_f = 0;
+        if (v->sl) {                                    /* a step slide (slide.c): its curve sets where it is; the */
+            int32_t pq = (v->pitch16 - v->sfrom) * sl_ph[(uint32_t)(t - trk) % NTRK];   /* part below 1/16 semitone in fine */
+            v->pitch_cur = v->sfrom + (pq >> 15);
+            sl_f = ((pq & 0x7FFF) * 15) >> 15;
+        } else if (v->pitch_cur != v->pitch16) {        /* glide */
             int32_t d = v->pitch16 - v->pitch_cur;
             int32_t st = v->gstep ? v->gstep : (int32_t)(ENV_LIN[(p[P_GLIDE] ? p[P_GLIDE] : trk_slide[(uint32_t)(t - trk) % NTRK] ? trk_slide[(uint32_t)(t - trk) % NTRK] : 40) & 127] >> 14);   /* slide: ~45 ms (ACID: its SLIDE) */
             if (st < 1)
@@ -791,15 +802,15 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15);
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
-        m.fine = v->fine + tune_fine + bend_fine;
-        if (v->fine + tune_fine + bend_fine)             /* residual below 1/16 semitone */
-            m.inc += (uint32_t)((int32_t)(m.inc >> 12) * (v->fine + tune_fine + bend_fine));
+        m.fine = v->fine + sl_f + tune_fine + bend_fine;
+        if (m.fine)                                      /* residual below 1/16 semitone */
+            m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
         m.cutoff = ((lfo * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7);
         if (v->vel > 110)                               /* accent opens the filter with the env */
             m.cutoff += (m.envq15 * 24) >> 7;
         m.shape = (64 << 8) + ((lfo * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
         if (MOD(t).on)                                  /* the modulation matrix (mod.c) */
-            mod_voice(t, v, &m, v->fine + tune_fine + bend_fine);
+            mod_voice(t, v, &m, m.fine);
         e->render(t, v, T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out, n, &m);   /* (SPREAD: the left ones) */
         nr++;
     }

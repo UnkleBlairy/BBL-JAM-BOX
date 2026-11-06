@@ -112,6 +112,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - CLEAR ALL: hold OCT- 1 s alone (any mode) = "CLEAR ALL? / PRESS OCT+"; OCT+ = a fresh start: every track's
   steps, locks, LOCKS keys and the FX lane gone, the power-on sounds, mix and FX back (tempo, swing, clock, macros
   stay); let go = cancel (ui_input.c cla_*). No instant OCT- + OCT+ any more.
+- Slides (Blair's design, confirmed on the FM-1 2026-11-06; slide.c, ui_input.c sl_*): SEQ mode, hold exactly two steps (one page) 500 ms or turn a knob = the menu: TYPE (OFF PITCH PARAM BOTH), CURVE (-64 fast then slow .. LINEAR .. 63 slow then fast), MODE (SMOOTH STEP). Both steps stay. A note between = a stop on the way (up and down); a lock between = a stop for that knob; a knob locked at one end only has the sound's own value at the other. PITCH is legato, the last note held a whole step (its gate alone hid the landing). Chords pair low to high; different sizes converge or spread, the extras fading (Blair's idea). Drums: every trig hits. Slides can share an end (chains). Kept in the last jam; no light shows them yet. So two steps held never lock (Blair dropped that); three or more still do.
 - Parameter locks: with step keys on, hold step(s) on any sound page and turn
   a knob = lock. Locked dials show inverted (like macros). Hold step + OCT-
   clears that step's locks. Every knob locks: all sound pages incl. machine,

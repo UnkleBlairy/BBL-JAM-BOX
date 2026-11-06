@@ -1507,6 +1507,7 @@ static void track_defaults_steps(track_t *t)
 {
     uint32_t i;
     motion_reset(t);
+    memset(slide[trk_index(t)], 0, sizeof slide[0]);
     for (i = 0; i < NSTEP; i++)
         step_clear(&t->step[i]);
 }

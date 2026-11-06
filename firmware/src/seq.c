@@ -1156,6 +1156,7 @@ static void seq_release(track_t *t)
     t->slide_glide = 0;                             /* live MONO / LEG keys must not glide after it */
 }
 
+static void sl_stop(track_t *t);                        /* (slide.c) */
 static void seq_stop(void)
 {
     uint32_t i;
@@ -1169,6 +1170,7 @@ static void seq_stop(void)
             if (trk[i].arp_note)
                 arp_off(&trk[i]);
     for (i = 0; i < NTRK; i++) {
+        sl_stop(&trk[i]);
         seq_release(&trk[i]);
         trk[i].rh_n = 0;                           /* a recorded note held over the stop: as far as it got */
         trk[i].rat_left = 0;
@@ -1368,6 +1370,8 @@ static int32_t seq_nudge(const track_t *t, const step_t *s)
     return step_nudge(s);
 }
 
+#include "slide.c"
+
 /* 1.5.6 (#213): the matrix's TIME on step idx: how late it plays (samples, 0: on time). A NOTE step that plays
  * something, x1 (a ratcheted step's parts divide the step, as NUDGE); its VEL and first note are the sources' VEL
  * and KEY (mod.c mod_time). Not inlined: once a step, off the audio ISR's loop */
@@ -1398,7 +1402,7 @@ static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_
         }
         t->rskip_n = 0;
     }
-    seq_step(t, s, idx, period, skip);
+    sl_play(t, s, idx, period, skip);
 }
 
 /* QUANTIZE ON: step seq_idx plays on its start, or (1.5.6, #213) late by the matrix's TIME (not inlined, as seq_play) */
@@ -1588,6 +1592,8 @@ static void seq_tick(track_t *t, uint32_t n)
         acid_tick(t, n, period);
     else if (t->rat_left)
         seq_ratchet(t, period);
+    if (sl_rt[k].on)
+        sl_block(t, k, period, ac);
 }
 
 /* MIDI in: the track a channel plays (0..15): G_ROUTE CH1-4 (0) channels 1..4 their parts (5..16 never get

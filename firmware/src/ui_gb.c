@@ -57,6 +57,8 @@ static uint8_t gb_have;
 
 static int name_on(void);
 static uint64_t gbs_held(void);                    /* (ui_input.c) the steps held */
+static int sl_pop(void);                           /* (ui_input.c) two steps held: the slide's menu */
+static void sl_view(char *title, uint32_t n, char lab[][8], char val[][12], int16_t *ratio);
 static int acid_pop(void);                         /* (ui_input.c) a stage key held: its SLIDE pop-up */
 static uint32_t gbsv_leds(void);                   /* (ui_input.c) the SAVE screen's keys */
 static int gbs_used(uint32_t mach, uint32_t slot); /* (gb_store.c) the sounds and kits */
@@ -1125,6 +1127,16 @@ static void gb_draw(void)
     uint16_t c;
     const uint8_t *a, *b;
     gb_fill(&gb_v);
+    if (sl_pop()) {                               /* two steps held: the slide's menu in place of the page's dials */
+        memset(gb_v.lab, 0, sizeof gb_v.lab);
+        memset(gb_v.val, 0, sizeof gb_v.val);
+        memset(gb_v.ratio, 0, sizeof gb_v.ratio);
+        memset(gb_v.alt, 0, sizeof gb_v.alt);
+        memset(gb_v.vic, 0, sizeof gb_v.vic);
+        gb_v.wv = gb_v.zoom = gb_v.mixer = 0;
+        gb_v.mask = 7u;
+        sl_view(gb_v.title, 0u, gb_v.lab, gb_v.val, gb_v.ratio);
+    }
     c = gb_v.fx ? GB_RGB(120, 128, 140) : gb_col[gb_v.sel % NTRK];   /* (the FX lane: grey) */
     a = (const uint8_t *)&gb_v;
     b = (const uint8_t *)&gb_last;
