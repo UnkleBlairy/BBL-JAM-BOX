@@ -39,7 +39,28 @@ static uint32_t mono_ratio(int32_t d)
 
 /* one oscillator's sample: wave w at phase *ph (advanced by inc), pw 0..127 its shape; *sp, *jp its sync partner and
  * jump (SAW) */
-static inline int32_t mono_osc(uint32_t w, uint32_t *ph, uint32_t inc, uint32_t pw, int32_t *sp, int32_t *jp)
+/* a / b with a quotient that fits 32 bits (hard sync's; the compiler's own 64-bit divide lives in the flash) */
+static AUDIO_RAM uint32_t mono_div64(uint64_t a, uint32_t b)
+{
+#ifdef FELUCCA_WEB
+    return (uint32_t)(a / b);
+#else
+    uint32_t hi = (uint32_t)(a >> 32), lo = (uint32_t)a, q = 0, i;
+    for (i = 0; i < 32u; i++) {
+        uint32_t top = hi >> 31;
+        hi = (hi << 1) | (lo >> 31);
+        lo <<= 1;
+        q <<= 1;
+        if (top || hi >= b) {
+            hi -= b;
+            q |= 1u;
+        }
+    }
+    return q;
+#endif
+}
+
+static inline __attribute__((always_inline)) int32_t mono_osc(uint32_t w, uint32_t *ph, uint32_t inc, uint32_t pw, int32_t *sp, int32_t *jp)
 {
     uint32_t p = *ph, y;
     int32_t o;
@@ -52,7 +73,7 @@ static inline int32_t mono_osc(uint32_t w, uint32_t *ph, uint32_t inc, uint32_t 
         {                                               /* hard sync: the partner at 1x .. 8x, reset as osc wraps */
             uint32_t si = (uint32_t)(((uint64_t)inc * (65536u + pw * 7u * 65536u / 127u)) >> 16), s = (uint32_t)*sp;
             if (p > 0xFFFFFFFFu - inc) {               /* the wrap comes next sample: the partner's jump at it */
-                uint32_t at = s + (uint32_t)(((uint64_t)si * (0xFFFFFFFFu - p)) / inc);
+                uint32_t at = s + mono_div64((uint64_t)si * (0xFFFFFFFFu - p), inc);
                 *jp = -(int32_t)(at >> 16);             /* (from its value there down to the reset's -32768) */
             }
             o = ((int32_t)(s >> 16) - 32768) - blep(s, si);
@@ -60,7 +81,7 @@ static inline int32_t mono_osc(uint32_t w, uint32_t *ph, uint32_t inc, uint32_t 
                 o += (blep(p, inc) * *jp) >> 16;
             s += si;
             if (p + inc < p)                           /* osc wraps: the partner starts again where it would be */
-                s = (uint32_t)(((uint64_t)si * (p + inc)) / inc);
+                s = mono_div64((uint64_t)si * (p + inc), inc);
             *sp = (int32_t)s;
         }
         break;
@@ -98,7 +119,7 @@ static void mono_note_on(track_t *t, voice_t *v)
 
 static int32_t mono_cs[NTRK];                           /* each track's CUT as it glides to the knob (+1; 0: not yet) */
 
-static void mono_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+static AUDIO_RAM void mono_run(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m, uint32_t ratio)
 {
     const int16_t *p = t->p;
     uint32_t i, wv = (uint32_t)p[P_E0] % MONO_NW, w1 = MONO_W[wv][0], w2 = MONO_W[wv][1];
@@ -106,7 +127,7 @@ static void mono_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t sublv = p[P_E5] & 127, sat = p[P_LN0] & 127;
     uint32_t inc1 = m->inc, inc2, incs;
     int32_t drv = 32768 + sat * sat * 4;                /* SAT: x1 .. ~x2 squared, so the top screams (Q15) */
-    inc2 = (uint32_t)(((uint64_t)inc1 * mono_ratio(p[P_E3] * 64 + p[P_E2])) >> 16);   /* FINE -64..63: +-1 st */
+    inc2 = (uint32_t)(((uint64_t)inc1 * ratio) >> 16);   /* FINE -64..63: +-1 st */
     incs = inc1 >> (sub + 1u);
     /* the filter, with DIGITAL's envelope and DRIVE. CUT and its LFOs glide (~20 ms: a knob's steps are no jumps), the
      * key tracking and the envelope don't (a pluck keeps its snap) */
@@ -159,6 +180,11 @@ static void mono_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
 static const preset_t MONO_PRESETS[1] = {   /* a plain saw: the filter open, nothing else */
     {"SAW", {0, 0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 20}, 0, 1, FX(0, 0, 0, 0), PAT(0)},
 };
+
+static void mono_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    RAMCALL(mono_run)(t, v, out, n, m, mono_ratio(t->p[P_E3] * 64 + t->p[P_E2]));   /* (the ratio's sums stay in the flash) */
+}
 
 static const engine_t ENG_MONO = {
     .name = "MONO",

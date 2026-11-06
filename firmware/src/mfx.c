@@ -23,7 +23,7 @@ static uint16_t mfx_g[64];                               /* PF_SVF's g (Q14) per
 static const uint16_t MFX_T2[13] = {32768, 30929, 29193, 27554, 26008, 24548, 23170, 21870, 20643, 19484, 18390, 17358, 16384};
 
 /* a delay of the comb for TUNE t (0..127): 0.75 semitone a step up from 32.7 Hz, in 1/256 samples */
-static int32_t mfx_delay(int32_t t)
+static inline __attribute__((always_inline)) int32_t mfx_delay(int32_t t)
 {
     int32_t s = t * 12, semi = s >> 4, fr = s & 15, o = semi / 12, i = semi - o * 12;
     int32_t a = MFX_T2[i], b = MFX_T2[i + 1];
@@ -32,7 +32,7 @@ static int32_t mfx_delay(int32_t t)
 }
 
 /* the loop's limiter: straight up to 16384, then bending smoothly towards 32767 (slope 1 at the knee) */
-static int32_t mfx_soft(int32_t y)
+static inline __attribute__((always_inline)) int32_t mfx_soft(int32_t y)
 {
     int32_t a = y < 0 ? -y : y, e;
     if (a <= 16384)
@@ -42,7 +42,7 @@ static int32_t mfx_soft(int32_t y)
     return y < 0 ? -a : a;
 }
 
-static void mfx_chunk(int32_t *bl, int32_t *br, uint32_t n)   /* (n <= MFX_CHUNK: the filter's coefficients once) */
+static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t *br, uint32_t n)   /* (n <= MFX_CHUNK: the filter's coefficients once) */
 {
     int32_t dj = song.g[G_MIDI], mix = song.g[G_SYNC];
     int32_t djt = (dj > 1 || dj < -1) ? 32768 : 0, ct = mix * 258;   /* (the comb: its wet share, gliding: mfx.cm) */
@@ -144,7 +144,7 @@ static void mfx_chunk(int32_t *bl, int32_t *br, uint32_t n)   /* (n <= MFX_CHUNK
 }
 #define MFX_CHUNK 32u
 /* the master effects over a block, in chunks of 32 samples: the DJ filter's cutoff moves in small steps (no zipper) */
-static __attribute__((noinline)) void mfx_block(int32_t *bl, int32_t *br, uint32_t n)
+static AUDIO_RAM void mfx_block(int32_t *bl, int32_t *br, uint32_t n)
 {
     uint32_t o;
     for (o = 0; o < n; o += MFX_CHUNK)

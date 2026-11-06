@@ -174,6 +174,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - Clean sound (Blair, confirmed on the FM-1, 2026-11-06: "SO MUCH better"): the mix and master keep every bit (dsp.c mulq12r, never `>> 2` before a level);
   FM SYN's modulator depths ramp sample by sample (eng_digital.c syn_render, Q16); MONO's saws and pulses use the 4-point blep4 (hard sync keeps blep). Measure at full MASTER,
   by ear A/B against a perfect render: tools/emu_shot.c at MASTER 700 made a real crunch look clean. Other block-rate steps may still be there (FM drums, filter envelopes).
+- RAM audio code (core.h AUDIO_RAM; confirmed on the FM-1 2026-11-06): the reverb, FM SYN, MONO, the mixer's loops, DJ + comb, the output stage and the SINE table run from RAM (flash fetches were the big cost: same busy pattern, peak 128% -> 96%, no heard clicks). Same sound, bit for bit. RAM code calls only RAM code (tools/build.py checks); flash calls it through RAMCALL. Still in flash: 808s, FM drums, sampler. ~9 KB of RAMTEXT left (24 KB in all).
 - Master FX must never click: DJ and COMB fade in/out over ~23 ms
   (MFX_CSLOPE), the comb loop soft-limits (mfx_soft), the DJ filter updates
   every 32 samples with smooth resonance. Test with a sine + 2nd-difference

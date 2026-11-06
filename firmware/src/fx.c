@@ -89,7 +89,7 @@ static inline int32_t spk_bass(int32_t m)
     return sb_hl + (sb_hl >> 1);      /* x1.5 (#180: x3 peaked at 1.5 .. 3.5 x a full-scale kick, the limiter */
 }                                     /* pulled the mix down up to 16 dB on each hit and the buzz took over) */
 
-static inline void master_out(int32_t *l, int32_t *r)
+static inline __attribute__((always_inline)) void master_out(int32_t *l, int32_t *r)
 {
     int32_t al, ar, a;
     *l = dc_block(*l, &dc_l, &dce_l);
@@ -308,7 +308,7 @@ static int32_t send_d[CTL], send_r[CTL], wet[CTL], mix_l[CTL], mix_r[CTL];
  * perf_mute_sd) and passes DIST by (the spread of a distorted chord is its voices' clean difference). The sends
  * take b, mono, as before. SPRD 0, MONO or LEGATO: mix_part's own loop, bit for bit as before. The cost: a block's
  * clear and sum of spread_buf, the side and a wider mix loop, per part; per voice none (it picks its buffer) */
-static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_t n SM_DECL)
+static AUDIO_RAM void mix_spread(track_t *t, int32_t *b, uint32_t n SM_DECL)
 {
     int32_t *d = SPREAD_BUF(t);
     uint32_t i;
@@ -352,7 +352,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {181, 181, 181, 181, 181};
  * glide the steps make a buzz at the block rate (crunchy overtones on LFO > VOL, PAN, DLY, REV); while they move, the
  * block glides (mix_glide), still the plain loop below */
 static int32_t mix_was[NTRK][5];
-static __attribute__((noinline)) void mix_glide(track_t *t, const int32_t *b, uint32_t n, const int32_t *to SM_DECL)
+static AUDIO_RAM void mix_glide(track_t *t, const int32_t *b, uint32_t n, const int32_t *to SM_DECL)
 {
     int32_t *w = mix_was[(uint32_t)(t - trk) % NTRK], c[5], st[5], pk = t->peak, sm0, xm;
     uint32_t i, k;
@@ -385,10 +385,28 @@ static __attribute__((noinline)) void mix_glide(track_t *t, const int32_t *b, ui
     }
     t->peak = pk;
 }
+static AUDIO_RAM void mix_plain(track_t *t, const int32_t *b, uint32_t n, int32_t lvl, int32_t gl, int32_t gr, int32_t d, int32_t r,
+                                int32_t xmax SM_DECL)
+{
+    int32_t pk = t->peak;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t x = mulq12r(b[i], lvl), a = x < 0 ? -x : x;   /* pre-shift: 8 loud voices */
+        int32_t xs = clamp(x, -xmax, xmax);             /* sends: mulq15 would overflow */
+        if (a > pk)
+            pk = a;
+        if (d)
+            SM(d)[i] += mulq15(xs, d);
+        if (r)
+            SM(v)[i] += mulq15(xs, r);
+        SM(l)[i] += (x * gl) >> 12;
+        SM(r)[i] += (x * gr) >> 12;
+    }
+    t->peak = pk;
+}
 static void mix_part(track_t *t, uint32_t n SM_DECL)
 {
     int32_t *b = SM(b);
-    uint32_t i;
 #if FELUCCA_CPU2
     uint32_t nr;
 #endif
@@ -414,14 +432,14 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         return;
     }
     if (T_SPREAD(t))
-        mix_spread(t, b, n SM_ARG(sm));
+        RAMCALL(mix_spread)(t, b, n SM_ARG(sm));
     else {
     }
     if (!T_SPREAD(t)) {                                /* (the mix's values read after the calls: none is held over
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
         int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN];
         int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
-        int32_t d = t->p[P_DLY] * 258, r = t->p[P_REV] * 258, pk = t->peak;
+        int32_t d = t->p[P_DLY] * 258, r = t->p[P_REV] * 258;
         int32_t xmax = d;
         const int32_t *was = mix_was[(uint32_t)(t - trk) % NTRK];
         xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);   /* sends: loud chords at a high LEVEL */
@@ -432,23 +450,9 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
             to[2] = gr;
             to[3] = d;
             to[4] = r;
-            mix_glide(t, b, n, to SM_ARG(sm));
-            pk = t->peak;
-            n = 0;                                      /* (done: the plain loop below has nothing to do) */
-        }
-        for (i = 0; i < n; i++) {
-            int32_t x = mulq12r(b[i], lvl), a = x < 0 ? -x : x;   /* pre-shift: 8 loud voices */
-            int32_t xs = clamp(x, -xmax, xmax);         /* sends: mulq15 would overflow */
-            if (a > pk)
-                pk = a;
-            if (d)
-                SM(d)[i] += mulq15(xs, d);
-            if (r)
-                SM(v)[i] += mulq15(xs, r);
-            SM(l)[i] += (x * gl) >> 12;
-            SM(r)[i] += (x * gr) >> 12;
-        }
-        t->peak = pk;
+            RAMCALL(mix_glide)(t, b, n, to SM_ARG(sm));
+        } else
+            RAMCALL(mix_plain)(t, b, n, lvl, gl, gr, d, r, xmax SM_ARG(sm));
     }
     if (MOD(t).on)
         mod_end(t);                                     /* the stored values back */
@@ -479,7 +483,7 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
         mix_r[i] = mulq12r(mix_r[i] + wet[i], mg);
     }
     perf_block(mix_l, mix_r, n);
-    mfx_block(mix_l, mix_r, n);
+    RAMCALL(mfx_block)(mix_l, mix_r, n);
     for (i = 0; i < n; i++) {
         int32_t l = mix_l[i], r = mix_r[i];
         master_out(&l, &r);
@@ -545,6 +549,24 @@ static uint32_t mix_split(void)
 #endif
 
 /* SIMPLE: buf's n by a gain going from *cur to to (Q15, 32767 none: a block at it is left alone), no steps (no clicks) */
+static AUDIO_RAM void mix_gain(const int32_t *wet, int32_t mg, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        mix_l[i] = mulq12r(mix_l[i] + wet[i], mg);
+        mix_r[i] = mulq12r(mix_r[i] + wet[i], mg);
+    }
+}
+static AUDIO_RAM void mix_out(int32_t *out, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t l = mix_l[i], r = mix_r[i];
+        master_out(&l, &r);
+        out[2u * i] = l;
+        out[2u * i + 1u] = r;
+    }
+}
 static void amp_block(uint32_t n)                       /* SIMPLE: AMP (G_AMP, as modulated), the whole mix; squared */
 {
     int32_t v = song.g[G_AMP], to = v >= 127 ? 32767 : (v * v * 32767) / (127 * 127), p = song.g[G_PAN];
@@ -599,19 +621,11 @@ static void mix_block(int32_t *out, uint32_t n)
         mod_g_end();
         return;
     }
-    for (i = 0; i < n; i++) {
-        mix_l[i] = mulq12r(mix_l[i] + wet[i], mg);
-        mix_r[i] = mulq12r(mix_r[i] + wet[i], mg);
-    }
-    mfx_block(mix_l, mix_r, n);
+    RAMCALL(mix_gain)(wet, mg, n);
+    RAMCALL(mfx_block)(mix_l, mix_r, n);
     amp_block(n);
     mod_g_end();
-    for (i = 0; i < n; i++) {
-        int32_t l = mix_l[i], r = mix_r[i];
-        master_out(&l, &r);
-        out[2u * i] = l;
-        out[2u * i + 1u] = r;
-    }
+    RAMCALL(mix_out)(out, n);
     return;
     for (i = 0; i < n; i++) {
         int32_t l = mulq12r(mix_l[i] + wet[i], mg);

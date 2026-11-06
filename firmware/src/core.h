@@ -8,6 +8,15 @@
 #include <stdint.h>
 
 /* ------------------------------------------------------------ sizes --- */
+/* AUDIO_RAM: audio code that runs from RAM, not through the flash's cache: much cheaper for the busiest loops (the reverb went from 14 %
+ * to 6 % of the CPU, same sums). It may only call other AUDIO_RAM code (tools/build.py checks) and flash code reaches it through RAMCALL:
+ * the flash is too far away for a direct call. 24 KB in all, shared with the flash driver (app.ld RAMTEXT) */
+#ifdef FELUCCA_WEB
+#define AUDIO_RAM __attribute__((noinline))
+#else
+#define AUDIO_RAM __attribute__((section(".ram_text"), noinline, used))
+#endif
+#define RAMCALL(fn) (*({ __typeof__(&(fn)) volatile f_ = &(fn); f_; }))
 #define NVOICE 8                 /* voices per part, and the budget shared by all parts */
 #define NPART 6                  /* synth parts: tracks 1..6 */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */

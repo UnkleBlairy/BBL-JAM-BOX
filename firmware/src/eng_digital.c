@@ -109,7 +109,7 @@ static uint8_t digital_stage[NPART][NVOICE][4];
 /* FM SYN's modulator envelopes: Q24 level (bits 0..24), bit 25 = attacking; D's sits in s[3] << 4 */
 #define SYN_FULL (1 << 24)
 #define SYN_ATTACK (1 << 25)
-static int32_t syn_env(int32_t st, int32_t atk, int32_t dec)   /* one block on */
+static AUDIO_RAM int32_t syn_env(int32_t st, int32_t atk, int32_t dec)   /* one block on */
 {
     int32_t e = st & (SYN_ATTACK - 1);
     if (st & SYN_ATTACK) {
@@ -148,13 +148,13 @@ static void digital_note_on(track_t *t, voice_t *v)
 }
 
 /* operator increment = carrier * ratio (Q8) without 32-bit overflow; kept below Nyquist */
-static inline uint32_t fm_ratio_inc(uint32_t inc, uint32_t r)
+static inline __attribute__((always_inline)) uint32_t fm_ratio_inc(uint32_t inc, uint32_t r)
 {
     uint32_t lim = 0x73000000u / r;                      /* (inc >> 8) * r must stay < 0x73000000 */
     return (inc >> 8) > lim ? 0x73000000u : (inc >> 8) * r;
 }
 
-static inline uint32_t digital_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 2065u; }
+static inline __attribute__((always_inline)) uint32_t digital_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 2065u; }
 
 /* the filter after the operators: ANALOG's (eng_analog.c: Simper's SVF, LP / BP / HP, drive, soft knee) */
 static inline int32_t digital_filter(const tsvf_t *f, int32_t fk, uint32_t ft, int32_t s, int32_t *ic1, int32_t *ic2)
@@ -501,7 +501,7 @@ static __attribute__((noinline)) void digital_render_custom(track_t *t, voice_t 
  * sample (the MS-20's diodes in its resonance loop): the damping k goes a little below 0 at the top of RES, so it rings
  * up by itself until the clip holds it, and loud notes push the resonance into a growl rather than just louder */
 typedef struct { int32_t a1, a2, a3, k; } mono_flt_t;
-static void mono_fcoef(mono_flt_t *c, int32_t cut, int32_t res)
+static AUDIO_RAM void mono_fcoef(mono_flt_t *c, int32_t cut, int32_t res)
 {
     int32_t i, g, den;
     cut = clamp(cut, 0, 127 << 8);
@@ -517,7 +517,7 @@ static void mono_fcoef(mono_flt_t *c, int32_t cut, int32_t res)
     c->a2 = (int32_t)(((int64_t)c->a1 * g) >> 12);
     c->a3 = (int32_t)(((int64_t)c->a2 * g) >> 12);
 }
-static inline int32_t mono_filter(const mono_flt_t *c, int32_t mo, int32_t s, int32_t *ic1, int32_t *ic2)
+static inline __attribute__((always_inline)) int32_t mono_filter(const mono_flt_t *c, int32_t mo, int32_t s, int32_t *ic1, int32_t *ic2)
 {
     int32_t in = s >> 1, c1, v1, v2, v3, hp, y, a;
     c1 = softclip(*ic1 >> 1) << 1;                      /* (the diodes: ~+-63000 at most) */
@@ -537,7 +537,7 @@ static inline int32_t mono_filter(const mono_flt_t *c, int32_t mo, int32_t s, in
 }
 
 /* CUT's glide (~20 ms; every 8 samples, mono_fcoef after it): *cs = the glided cut + 1 (0: not yet, it snaps) */
-static inline void mono_glide(int32_t *cs, int32_t ct)
+static inline __attribute__((always_inline)) void mono_glide(int32_t *cs, int32_t ct)
 {
     int32_t d = ct - (*cs - 1);
     if (!*cs)
@@ -550,7 +550,7 @@ static inline void mono_glide(int32_t *cs, int32_t ct)
  * s[3] >> 4: D's envelope), s[4] C's envelope, s[5] CUT's glide (mono_glide), s[6] D's feedback history (two int16).
  * The filter: MONO's (mono_filter, TYPE a blend: P_LN1) */
 #define SYN_M(x, k) ((uint32_t)(((x) * (k)) >> 5) * 129u)   /* (the phase push of an op's output x, depth k 0..2032 in Q5) */
-static __attribute__((noinline)) void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
     uint32_t i, alg = (uint32_t)clamp(p[P_E0], 0, 7), ab = (uint32_t)clamp(p[P_E1], 0, SYN_NAB - 1), ra, rb;
@@ -643,7 +643,7 @@ static __attribute__((noinline)) void syn_render(track_t *t, voice_t *v, int32_t
 
 static void digital_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
-    if (FELUCCA_SIMPLE && t->p[P_E7] % 6 == 0) syn_render(t, v, out, n, m);
+    if (FELUCCA_SIMPLE && t->p[P_E7] % 6 == 0) RAMCALL(syn_render)(t, v, out, n, m);
     else if (digital_custom(t)) digital_render_custom(t, v, out, n, m);
     else digital_render_legacy(t, v, out, n, m);
 }

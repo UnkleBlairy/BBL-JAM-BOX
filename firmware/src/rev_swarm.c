@@ -48,13 +48,8 @@ static struct {
     int32_t tick8, ready;
 } sw __attribute__((section(".pool")));
 
-/* The tick and the sample loop run from RAM (SW_RAM): a loop this size, from flash, costs its own cache misses and pushes the voices'
+/* The tick and the sample loop run from RAM (AUDIO_RAM): a loop this size, from flash, costs its own cache misses and pushes the voices'
  * code out of the cache as well. RAM code may make no calls (tools/build.py), so all of it is inlined */
-#ifdef FELUCCA_WEB
-#define SW_RAM
-#else
-#define SW_RAM __attribute__((section(".ram_text"), noinline, used))
-#endif
 #define SW_INL static inline __attribute__((always_inline))
 SW_INL int32_t swq15(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 15); }
 SW_INL int32_t swq24(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 24); }
@@ -190,7 +185,7 @@ SW_INL void sw_tick(int32_t x)
 }
 
 /* the send bus in; adds the mono wet to out, its stereo difference to rev_side (fx.c) */
-static SW_RAM void sw_run(const int32_t *rev_in, int32_t *out, uint32_t n)
+static AUDIO_RAM void sw_run(const int32_t *rev_in, int32_t *out, uint32_t n)
 {
     uint32_t i;
     for (i = 0; i < n; i++) {
@@ -400,9 +395,8 @@ static void sw_block(void)
 
 static __attribute__((noinline)) void rev_swarm(const int32_t *rev_in, int32_t *out, uint32_t n)
 {
-    void (*volatile run)(const int32_t *, int32_t *, uint32_t) = sw_run;   /* (RAM's too far from the flash for a direct call) */
     sw_block();
-    run(rev_in, out, n);
+    RAMCALL(sw_run)(rev_in, out, n);
     hl.side = 1;
 }
 static void rev_swarm_clear(void)

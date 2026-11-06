@@ -277,7 +277,9 @@ def check(img, syms, dis, rt):
                 c1_calls.append(ln.strip())
         else:
             rt_insns += 1
-            if re.search(r"\bcall\b", ln):
+            # (a call to other RAM code is fine: AUDIO_RAM's; the flash can't be reached while it's off)
+            cm = re.search(r"\bcall\b.*<[^>]*:\s*([0-9a-f]+)\s*>", ln)
+            if re.search(r"\bcall\b", ln) and not (cm and 0x01C00000 <= int(cm.group(1), 16) < 0x01C06000):
                 rt_calls.append(ln.strip())
     if rt_calls:
         errors.append(f".ram_text contains calls: {rt_calls[:3]}")
