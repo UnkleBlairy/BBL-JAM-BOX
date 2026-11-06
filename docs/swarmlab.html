@@ -300,8 +300,8 @@ registerProcessor("swarm", SwarmProc);
 const $ = (i) => document.getElementById(i), SR = 44100;
 const KNOBS = [
   { n: "CLOCK", v: 70, h: "CLOCK: from 90 up, the taps close in from echoes to a pitched comb. Below 90 the clock slows: it warps the pitch, with longer gaps and a darker sound." },
-  { n: "FILT", v: 64, h: "FILT: a steep filter on the first repeat and more on every repeat after. 64 = open. Down = low pass closing, up = high pass rising." },
   { n: "FDBK", v: 70, h: "FDBK: how long the repeats ring out. 0 = just the 4 taps once, the very top holds." },
+  { n: "FILT", v: 64, h: "FILT: a steep filter on the first repeat and more on every repeat after. 64 = open. Down = low pass closing, up = high pass rising." },
   { n: "SMEAR", v: 40, h: "SMEAR: 0 = clean echoes you can count, up = they diffuse into a dark, lo-fi reverb." }];
 let ac = null, node = null, wetG, dryG, inG, src = null, stream = null, active = null, fileBuf = null, ready = null;
 
