@@ -71,8 +71,8 @@ select { font:inherit; background:#000; color:var(--ink); border:1px solid var(-
  * of what's stored, lengthens every delay and darkens the sound, as a slowed digital clock does.
  * Two delay lines, left and right, 4 evenly spaced taps each. Each line's end feeds back into itself, so the taps' grid carries
  * on through every repeat. Left and right are half a tap spacing apart (180 degrees): a ping-pong.
- * TILT is in the feedback loop, so it compounds: each trip takes more off one side of the pivot, until only the highs or the lows
- * are left. It only ever cuts (the kept side stays at 1), so it can't run away, and the middle of the knob is exactly flat.
+ * FILT sits where the input and the feedback go into the lines, so the first repeat has it and every trip takes more: a steep low
+ * pass one way, a steep high pass the other (12 dB an octave, no resonance, so it can't run away). The middle is exactly open.
  * SMEAR goes from clean echoes to a wash: allpasses before the lines, in the loop and on the way out, and at the top end the two
  * loops mix, their lengths differ and the taps leave the grid, so nothing reinforces one frequency.
  * Low cut, high cut and a small mid cut in the loop keep the build-up in check, more of each trip after trip.
@@ -84,7 +84,8 @@ const SW_PRE = [17, 29, 43, 67, 101];                       /* the smear's allpa
 const SW_LOOP = [[61, 113, 211, 331, 449, 577], [71, 127, 197, 347, 431, 557]], SW_OUT = [[89, 131], [97, 127]];
 const SW_JIT = [[37, -53, 71, -29], [-41, 61, -31, 47]];   /* how far SMEAR's top moves each tap off the grid, ticks */
 const SW_SKEW = .06;                                    /* the right loop this much shorter at SMEAR's top */
-const SW_TILT = 9, SW_PIVOT = 800;                      /* TILT's far side: dB off per trip at the knob's ends; where it turns, Hz */
+const SW_LPLOW = 120, SW_HPTOP = 2500;                  /* FILT's ends: the low pass closes to this, the high pass rises to this, Hz */
+const SW_HPUP = 14;                                     /* dB back on the way out at the high pass's end, or it all but vanishes */
 const SW_GAIN = 1.5, SW_HEAD = 0.5;                     /* out; into the memory, with room above */
 
 function swSoft(x) {                                    /* straight up to .6, then a soft limit below 1 */
@@ -134,18 +135,17 @@ class Swarm {
     this.oct = 0; this.cnt = 0; this.ticks = 0;
     this.a = [1, 1, 1, 1];
     this.smT = 0; this.smS = 0; this.wT = 0; this.wS = 0; this.rT = 1; this.rS = 1; this.P0 = this.P;
-    this.tl = [0, 0]; this.t = 0; this.gLT = 1; this.gHT = 1; this.gL = 1; this.gH = 1;
+    this.t = 0; this.tS = 0; this.fs = [[0, 0], [0, 0]]; this.fmix = 0; this.fa = [0, 0, 0]; this.fhp = false; this.mkT = 1; this.mk = 1;
     this.set(70, 64, 70, 40);
     this.oct = this.octT; this.smS = this.smT; this.wS = this.wT; this.rS = this.rT;
     this.retune();
-    this.gL = this.gLT; this.gH = this.gHT;
   }
   newAp(n, sc) { const L = Math.max(2, Math.round(n * sc)), o = { b: new Float32Array(L), L, i: 0 }; this.ap.push(o); return o; }
   ramBytes() { return 2 * (2 * this.L + this.ap.reduce((s, a) => s + a.L, 0)); }
-  set(clock, tilt, fdbk, smear) {
+  set(clock, filt, fdbk, smear) {
     this.octT = clock < SW_CLK ? -2.5 * (SW_CLK - clock) / SW_CLK : 0;   /* 0: 2.5 octaves down */
     this.rT = clock > SW_CLK ? Math.pow(SW_MINP, (clock - SW_CLK) / (127 - SW_CLK)) : 1;   /* the spacing's part: 1 down to a comb */
-    this.t = tilt >= 64 ? (tilt - 64) / 63 : (tilt - 64) / 64;   /* -1: down to the lows; 64 = 0: flat; +1: up to the highs */
+    this.t = filt >= 64 ? (filt - 64) / 63 : (filt - 64) / 64;   /* -1: low pass shut; 64 = 0: open; +1: high pass up */
     const f = fdbk / 127, s = Math.pow(smear / 127, 1.25);
     this.fbkN = f;   /* (the loop's cuts ease off as FDBK nears the top, so it can still ring and hold) */
     this.fbk = fdbk >= 127 ? 1 : Math.pow(f, .6) * .985;   /* the top holds */
@@ -163,17 +163,19 @@ class Swarm {
     this.fin.set(clk * .42, this.sr);
     this.fout[0].set(clk * .42, this.sr); this.fout[1].set(clk * .42, this.sr);
     this.clk = clk;
-    this.tunedS = s; this.tunedF = this.fbk0; this.tunedT = this.t;
+    this.tunedS = s; this.tunedF = this.fbk0; this.tunedT = this.tS;
     const r = this.rS;                                  /* a short loop makes more trips a second: less per trip, the same per second */
     this.tunedR = r;
     this.fbk = this.fbk0 >= 1 ? 1 : Math.pow(this.fbk0, r);
     this.inS = r > .999 ? 1 : 1 - (1 - Math.max(.35, Math.sqrt(Math.max(0, 1 - this.fbk * this.fbk)))) * (1 - r);   /* (a comb's peaks don't blow up) */
     /* the loop's tone, in Hz: more low cut and mid cut as it smears. The high cut stays open: closing it is what piled up the mids */
-    const up = Math.max(0, this.t), dn = Math.max(0, -this.t);   /* (the side TILT keeps gets its fixed cut opened too) */
-    const cut = Math.pow(10, -SW_TILT * Math.pow(up + dn, 1.5) * r / 20);   /* per trip, so per second a comb's the same */
-    this.gLT = up > 0 ? cut : 1; this.gHT = dn > 0 ? cut : 1;
-    const tg = Math.tan(Math.PI * Math.min(SW_PIVOT, clk * .2) / clk);
-    this.tk = tg / (1 + tg);
+    const up = Math.max(0, this.tS), dn = Math.max(0, -this.tS), top = clk * .42;   /* (the side FILT keeps gets its fixed cut opened too) */
+    const fc = up > 0 ? 30 * Math.pow(Math.min(SW_HPTOP, clk * .4) / 30, up) : top * Math.pow(SW_LPLOW / top, dn);
+    const tg = Math.tan(Math.PI * fc / clk), kq = 1.41421;   /* Butterworth: flat up to the cut, no peak */
+    const a1 = 1 / (1 + tg * (tg + kq));
+    this.fa = [a1, tg * a1, tg * tg * a1]; this.fk = kq; this.fhp = up > 0;
+    this.fmix = Math.min(1, (up + dn) * 8);             /* it comes in over the first few steps from the middle */
+    this.mkT = Math.pow(10, SW_HPUP * up * up / 20);
     this.hpk = 1 - Math.exp(-2 * Math.PI * Math.max(25, (80 + 120 * s) * (1 - .5 * Math.pow(this.fbkN, 3)) * (1 - .7 * dn) * r) / clk);
     this.damp = r < .3 ? 1 : 1 - Math.exp(-2 * Math.PI * Math.min(.42 * clk, (5000 - 800 * s) * (1 + .4 * Math.pow(this.fbkN, 3)) * (1 + 2 * up) / r) / clk);
     this.midC = swPeak(Math.min(750, clk * .2), -((.6 + 1.4 * s) * (1 - .85 * Math.pow(this.fbkN, 3))) * r, .8, clk);
@@ -227,16 +229,18 @@ class Swarm {
       st[0] = M[1] * y - M[3] * z + st[1]; st[1] = M[2] * y - M[4] * z;
       this.lp[c] += (z - this.lp[c]) * this.damp;       /* the high cut */
       this.hp[c] += (this.lp[c] - this.hp[c]) * this.hpk;   /* the low cut */
-      const l = this.lp[c] - this.hp[c];
-      const tv = (l - this.tl[c]) * this.tk, low = tv + this.tl[c];   /* TILT: split at the pivot, with a true zero at the top: */
-      this.tl[c] = low + tv;                            /* (a plain one-pole leaks at this low clock, and the kept highs fade too) */
-      loop[c] = low * this.gL + (l - low) * this.gH;
+      loop[c] = this.lp[c] - this.hp[c];
     }
     const th = sm * .785, co = Math.cos(th), si = Math.sin(th);   /* SMEAR mixes the two loops: a rotation keeps the energy; 0 = none */
     this.back[0] = (loop[0] * co + loop[1] * si) * this.fbk;
     this.back[1] = (loop[1] * co - loop[0] * si) * this.fbk;
-    this.line[0][this.w] = this.q(swSoft(m + this.back[0]));
-    this.line[1][this.w] = this.q(swSoft(m + this.back[1]));
+    for (let c = 0; c < 2; c++) {                       /* FILT, then into the line */
+      const x = m + this.back[c], st = this.fs[c], fa = this.fa;
+      const v3 = x - st[1], v1 = fa[0] * st[0] + fa[1] * v3, v2 = st[1] + fa[1] * st[0] + fa[2] * v3;
+      st[0] = 2 * v1 - st[0]; st[1] = 2 * v2 - st[1];
+      const f = this.fhp ? x - this.fk * v1 - v2 : v2;
+      this.line[c][this.w] = this.q(swSoft(x + (f - x) * this.fmix));
+    }
     this.w = (this.w + 1) % this.L;
     for (let c = 0; c < 2; c++) { this.yp[c] = this.y[c]; this.y[c] = out[c]; }
   }
@@ -245,13 +249,16 @@ class Swarm {
     if (!(this.cnt++ & 31)) {
       const d = this.octT - this.oct;
       if (Math.abs(d) > 1e-4) this.oct += d * (1 - Math.exp(-32 / (this.sr * .35)));
-      if (Math.abs(d) > 1e-4 || this.tunedS !== this.smT || this.tunedF !== this.fbk0 || this.tunedT !== this.t || Math.abs(this.tunedR - this.rS) > 1e-4) this.retune();
+      this.tS += (this.t - this.tS) * (1 - Math.exp(-32 / (this.sr * .04)));   /* FILT glides, ~40 ms */
+      if (Math.abs(this.t - this.tS) < 1e-3) this.tS = this.t;
+      if (Math.abs(d) > 1e-4 || this.tunedS !== this.smT || this.tunedF !== this.fbk0 || this.tunedT !== this.tS || Math.abs(this.tunedR - this.rS) > 1e-4) this.retune();
     }
     const f = this.fin.run(x);
     this.ph += this.inc;
     if (this.ph >= 1) { this.ph -= 1; this.tick(f); }
-    o[0] = this.fout[0].run(this.yp[0] + (this.y[0] - this.yp[0]) * this.ph) * SW_GAIN / SW_HEAD;
-    o[1] = this.fout[1].run(this.yp[1] + (this.y[1] - this.yp[1]) * this.ph) * SW_GAIN / SW_HEAD;
+    this.mk += (this.mkT - this.mk) * .003;
+    o[0] = this.fout[0].run(this.yp[0] + (this.y[0] - this.yp[0]) * this.ph) * SW_GAIN / SW_HEAD * this.mk;
+    o[1] = this.fout[1].run(this.yp[1] + (this.y[1] - this.yp[1]) * this.ph) * SW_GAIN / SW_HEAD * this.mk;
   }
 }
 
@@ -293,7 +300,7 @@ registerProcessor("swarm", SwarmProc);
 const $ = (i) => document.getElementById(i), SR = 44100;
 const KNOBS = [
   { n: "CLOCK", v: 70, h: "CLOCK: from 90 up, the taps close in from echoes to a pitched comb. Below 90 the clock slows: it warps the pitch, with longer gaps and a darker sound." },
-  { n: "TILT", v: 64, h: "TILT: tone inside the feedback, so it builds with every repeat. 64 = flat. Down = repeats fade into the lows; up = they fade into the highs." },
+  { n: "FILT", v: 64, h: "FILT: a steep filter on the first repeat and more on every repeat after. 64 = open. Down = low pass closing, up = high pass rising." },
   { n: "FDBK", v: 70, h: "FDBK: how long the repeats ring out. 0 = just the 4 taps once, the very top holds." },
   { n: "SMEAR", v: 40, h: "SMEAR: 0 = clean echoes you can count, up = they diffuse into a dark, lo-fi reverb." }];
 let ac = null, node = null, wetG, dryG, inG, src = null, stream = null, active = null, fileBuf = null, ready = null;
@@ -308,7 +315,7 @@ function dialSvg(v) {
     `<line x1="50" y1="50" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#fff" stroke-width="7"/></svg>`;
 }
 const knobV = (n) => KNOBS.find((k) => k.n === n).v;
-function sendKnobs() { if (node) node.port.postMessage({ knobs: ["CLOCK", "TILT", "FDBK", "SMEAR"].map(knobV) }); }
+function sendKnobs() { if (node) node.port.postMessage({ knobs: ["CLOCK", "FILT", "FDBK", "SMEAR"].map(knobV) }); }
 KNOBS.forEach((k) => {
   const d = document.createElement("div");
   d.className = "dial"; d.tabIndex = 0; d.setAttribute("role", "slider");
@@ -432,7 +439,7 @@ function levels() {
 ["send", "wet", "dry"].forEach((i) => { $(i).oninput = levels; });
 let ramNow = 0, clkNow = 0;
 function info() {
-  const top = +$("clk").value, tank = 98, host = 30;                 /* multiplies per tick, per output sample: an estimate */
+  const top = +$("clk").value, tank = 104, host = 30;                 /* multiplies per tick, per output sample: an estimate */
   const cost = (tank * top + host * SR) / (30 * 11025 + 8 * SR);
   $("info").textContent = `Memory ${(ramNow / 1024).toFixed(1)} KB (today's reverb: 13 KB). Clock now ${(clkNow / 1000).toFixed(1)} kHz. ` +
     `A rough guess at the CPU: ${cost.toFixed(1)}x today's reverb, only the FM-1 can tell us for sure.`;
