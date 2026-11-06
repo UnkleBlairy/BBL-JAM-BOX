@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarm Lab</title>
+<!-- The browser prototype of a new reverb for BBL JAM BOX: a swarm of delay taps, smeared by allpasses, run from a clock that can
+     be slowed. Serve the repo (python3 -m http.server 8002) and open /docs/swarmlab.html. The DSP (script#dsp) is plain maths with
+     the FM-1's limits in mind: tools can test it without a browser. Nothing here is in the firmware. -->
+<style>
+@font-face { font-family: BLB; src: url(../assets/fonts/BLBPixel7-Chunky.ttf); }
+:root { --bg:#000; --ink:#fff; --dim:#9a9a9a; --line:#444; --accent:#a06cff; --hit:#ffb020; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { background:var(--bg); color:var(--ink); margin:0; padding:20px 16px 40px; font:16px system-ui,sans-serif; }
+main { max-width:680px; margin:0 auto; }
+h1,h2,.px { font-family:BLB,monospace; font-weight:400; }
+h1 { font-size:36px; margin:0; line-height:1.1; }
+h2 { font-size:20px; margin:0 0 10px; color:var(--dim); }
+p.sub { color:var(--dim); margin:4px 0 18px; }
+section { border:1px solid var(--line); padding:14px; margin-top:14px; }
+.dials { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; border-top:5px solid var(--accent); padding-top:14px; }
+.dial { text-align:center; touch-action:none; cursor:ns-resize; user-select:none; outline:none; }
+.dial svg { width:100%; max-width:120px; height:auto; display:block; margin:0 auto; }
+.dial:focus-visible svg { outline:2px solid var(--ink); outline-offset:2px; }
+.dial .n { font:400 18px BLB,monospace; }
+@media (max-width:560px) { .dials { grid-template-columns:repeat(3,1fr); } }
+.dial .v { font:400 18px BLB,monospace; color:var(--dim); }
+.hint { color:var(--dim); font-size:14px; margin:10px 0 0; min-height:20px; }
+button { font:400 17px BLB,monospace; color:var(--ink); background:#000; border:1px solid var(--ink); padding:11px 12px; cursor:pointer; min-height:44px; margin:0 6px 6px 0; }
+button.on { background:var(--ink); color:#000; }
+label.row { display:flex; align-items:center; gap:12px; margin:8px 0; }
+label.row span { width:66px; font:400 17px BLB,monospace; }
+input[type=range] { flex:1; min-width:0; accent-color:var(--accent); height:28px; }
+label.row output { width:36px; text-align:right; font:400 17px BLB,monospace; color:var(--dim); }
+select { font:inherit; background:#000; color:var(--ink); border:1px solid var(--line); padding:8px; max-width:100%; }
+.meter { height:10px; background:#222; margin-top:10px; }
+.meter div { height:100%; width:0; background:#35d07f; }
+#status { color:#35d07f; margin-top:8px; min-height:22px; }
+#info { color:var(--dim); font-size:14px; margin-top:10px; }
+.check { display:flex; gap:8px; align-items:center; margin-top:10px; }
+.check input { width:20px; height:20px; accent-color:var(--accent); }
+</style></head><body><main>
+<h1>SWARM LAB</h1>
+<p class="sub">A test of a new reverb: many delay taps, smeared together, on a clock you can slow down. Not on the FM-1 yet.</p>
+
+<section class="dials" id="dials"></section>
+<p class="hint" id="hint">Drag a knob up or down, or use the mouse wheel or arrow keys.</p>
+
+<section>
+  <h2>SOUND IN</h2>
+  <div id="sources"></div>
+  <input type="file" id="file" accept="audio/*" hidden>
+  <div id="status"></div>
+</section>
+
+<section>
+  <h2>LEVELS</h2>
+  <label class="row"><span>SEND</span><input type="range" id="send" min="0" max="127" value="90"><output id="sendv">90</output></label>
+  <label class="row"><span>WET</span><input type="range" id="wet" min="0" max="127" value="100"><output id="wetv">100</output></label>
+  <label class="row"><span>DRY</span><input type="range" id="dry" min="0" max="127" value="100"><output id="dryv">100</output></label>
+  <div class="meter"><div id="meter"></div></div>
+</section>
+
+<section>
+  <h2>FM-1 LIMITS</h2>
+  <label class="row" style="flex-wrap:wrap"><span style="width:auto">TOP CLOCK</span>
+    <select id="clk"><option value="11025">11 kHz (today's reverb)</option><option value="16000">16 kHz</option><option value="22050">22 kHz</option></select></label>
+  <label class="check"><input type="checkbox" id="q16" checked> 16-bit memory, as on the FM-1</label>
+  <div id="info"></div>
+</section>
+</main>
+
+<script id="dsp" type="text/plain">
+/* One tick of the tank runs at the clock's rate; everything in the tank is counted in ticks, so slowing the clock lowers the pitch
+ * of what's stored, lengthens every delay and darkens the sound, as a slowed digital clock does. */
+const SW_TAPS = [
+  [[.083, .22], [.149, -.17], [.227, .15], [.311, .13], [.431, -.11], [.563, .09], [.719, -.07], [.97, .06]],
+  [[.101, -.21], [.173, .18], [.251, -.15], [.347, .13], [.467, .11], [.613, -.09], [.773, .07], [1.0, .06]]];
+const SW_PRE = [113, 211, 337], SW_POST = [[181, 293], [197, 277]];
+const SW_WIDE = 1.6, SW_NEAR = .1;                      /* SPRD: the stretches' length at its top, and at 0 */
+const SW_MS = 0.254;                                    /* the longest tap at the top clock */
+const SW_GAIN = 4, SW_HEAD = 0.5;                      /* out; into the memory, with room above */
+
+function swSoft(x) {                                    /* straight up to .6, then a soft limit below 1 */
+  const a = Math.abs(x);
+  if (a <= .6) return x;
+  const y = .6 + .4 * Math.tanh((a - .6) / .4);
+  return x < 0 ? -y : y;
+}
+function swBq(fc, q, sr) {
+  const w = 2 * Math.PI * Math.min(fc, sr * .45) / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+  return [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0];
+}
+class SwFilter {                                        /* 4 poles, Butterworth */
+  constructor() { this.s = [0, 0, 0, 0]; this.a = null; this.b = null; }
+  set(fc, sr) { this.a = swBq(fc, .5412, sr); this.b = swBq(fc, 1.3066, sr); }
+  run(x) {
+    const a = this.a, b = this.b, s = this.s;
+    const y = a[0] * x + s[0]; s[0] = a[1] * x - a[3] * y + s[1]; s[1] = a[2] * x - a[4] * y;
+    const z = b[0] * y + s[2]; s[2] = b[1] * y - b[3] * z + s[3]; s[3] = b[2] * y - b[4] * z;
+    return z;
+  }
+}
+class Swarm {
+  constructor(sr, top) {
+    this.sr = sr; this.top = top; this.q16 = true;
+    this.N = Math.ceil(top * SW_MS);
+    this.ap = [];
+    /* the delay is a chain of 8 stretches, a tap after each. Each stretch has its own feedback (REPT) in an allpass: it repeats
+     * what goes through it, but keeps all the energy, so REPT adds repeats without shortening the tail */
+    this.seg = SW_TAPS.map((t) => t.map(([f], k) => {
+      const D = Math.max(4, (f - (k ? t[k - 1][0] : 0)) * this.N), L = Math.ceil(D * SW_WIDE) + 10;   /* (room for SPRD's top) */
+      const o = { b: new Float32Array(L), L, i: 0, D };
+      this.ap.push(o); return o;
+    }));
+    this.amp = SW_TAPS.map((t) => t.map(([, a]) => a));
+    this.pre = SW_PRE.map((n) => this.newAp(n, top));
+    this.post = SW_POST.map((s) => s.map((n) => this.newAp(n, top)));
+    this.lp = [0, 0]; this.hp = [0, 0]; this.back = [0, 0];
+    this.y = [0, 0]; this.yp = [0, 0];
+    this.ph = 0; this.wob = 0; this.spk = 1 - Math.exp(-1 / (top * .35));
+    this.fin = new SwFilter(); this.fout = [new SwFilter(), new SwFilter()];
+    this.oct = 0; this.cnt = 0; this.ticks = 0;
+    this.set(100, 70, 70, 90, 0, 64);
+    this.oct = this.octT; this.spread = this.spreadT;
+    this.retune();
+  }
+  newAp(n, top) { const L = Math.max(4, Math.round(n * top / 11025)), b = new Float32Array(L), o = { b, L, i: 0 }; this.ap.push(o); return o; }
+  ramBytes() { return 2 * this.ap.reduce((s, a) => s + a.L, 0); }
+  set(clock, smear, fdbk, tone, rept = 0, sprd = 64) {
+    /* 0: all the taps bunched up, 64: as designed, 127: wider */
+    this.spreadT = sprd <= 64 ? SW_NEAR + (1 - SW_NEAR) * Math.pow(sprd / 64, 1.5) : 1 + (SW_WIDE - 1) * (sprd - 64) / 63;
+    this.octT = -2.5 * (127 - clock) / 127;             /* 127: the top clock; 0: 2.5 octaves down */
+    const s = smear / 127;
+    this.g1 = .74 * s; this.g2 = .62 * s;
+    this.g3 = .72 * rept / 127;
+    const f = fdbk / 127;
+    this.fbk = fdbk >= 127 ? 1 : Math.pow(f, .6) * .985;   /* the top holds */
+    this.damp = .08 + .92 * Math.pow(tone / 127, 1.6);
+  }
+  retune() {
+    const clk = this.top * Math.pow(2, this.oct);
+    this.inc = clk / this.sr;
+    this.fin.set(clk * .42, this.sr);
+    this.fout[0].set(clk * .42, this.sr); this.fout[1].set(clk * .42, this.sr);
+    this.clk = clk;
+  }
+  q(x) {                                                /* toward 0: tails die to silence; at hold, the nearest: it stays */
+    if (!this.q16) return x;
+    return (this.fbk >= 1 ? Math.round(x * 32767) : Math.trunc(x * 32767)) / 32767;
+  }
+  apRun(a, x, g) {
+    const d = a.b[a.i], v = x - d * g, y = d + v * g;
+    a.b[a.i] = this.q(v);
+    if (++a.i >= a.L) a.i = 0;
+    return y;
+  }
+  segRun(a, x, g, back) {                               /* a stretch, its read point anywhere (SPRD, the wander): soft-limited memory */
+    const di = Math.floor(back), fr = back - di, r0 = a.b[(a.i - di + 2 * a.L) % a.L], r1 = a.b[(a.i - di - 1 + 2 * a.L) % a.L];
+    const d = r0 + (r1 - r0) * fr, v = x - d * g, y = d + v * g;
+    a.b[a.i] = this.q(swSoft(v));
+    if (++a.i >= a.L) a.i = 0;
+    return y;
+  }
+  tick(x) {
+    this.ticks++;
+    let m = x * SW_HEAD;
+    for (let i = 0; i < 3; i++) m = this.apRun(this.pre[i], m, this.g1);
+    this.wob += 2 * Math.PI * .37 / this.top;
+    if (this.wob > 6.2832) this.wob -= 6.2832;
+    const drift = [Math.sin(this.wob) * 3 + 4, Math.cos(this.wob * 1.31) * 3 + 4];   /* the last tap wanders: less metallic */
+    this.spread += (this.spreadT - this.spread) * this.spk;   /* with weight: each tap slides, and bends in pitch as it goes */
+    const out = [0, 0], loop = [0, 0], sp = this.spread;
+    for (let c = 0; c < 2; c++) {
+      const seg = this.seg[c], am = this.amp[c], g = this.g3;
+      let s = swSoft(m + this.back[c]), sum = 0;
+      for (let k = 0; k < 7; k++) { s = this.segRun(seg[k], s, g, Math.max(2, seg[k].D * sp)); sum += am[k] * s; }
+      const last = this.segRun(seg[7], s, g, Math.max(2, seg[7].D * sp - drift[c]) + 1);
+      out[c] = this.apRun(this.post[c][0], sum + am[7] * last, this.g2);   /* what you hear: every tap, one more smear */
+      const y = this.apRun(this.post[c][1], last, this.g2);                /* what comes back: the end of the chain */
+      this.lp[c] += (y - this.lp[c]) * this.damp;
+      this.hp[c] += (this.lp[c] - this.hp[c]) * .006;
+      loop[c] = this.lp[c] - this.hp[c];
+    }
+    this.back[0] = (loop[0] * .6 + loop[1] * .8) * this.fbk;              /* (a rotation: keeps the energy) */
+    this.back[1] = (loop[1] * .6 - loop[0] * .8) * this.fbk;
+    for (let c = 0; c < 2; c++) { this.yp[c] = this.y[c]; this.y[c] = out[c]; }
+  }
+  /* mono in (the send bus), stereo out, one host sample */
+  run(x, o) {
+    if (!(this.cnt++ & 31)) {
+      const d = this.octT - this.oct;
+      if (Math.abs(d) > 1e-4) { this.oct += d * (1 - Math.exp(-32 / (this.sr * .35))); this.retune(); }
+    }
+    const f = this.fin.run(x);
+    this.ph += this.inc;
+    if (this.ph >= 1) { this.ph -= 1; this.tick(f); }
+    o[0] = this.fout[0].run(this.yp[0] + (this.y[0] - this.yp[0]) * this.ph) * SW_GAIN / SW_HEAD;
+    o[1] = this.fout[1].run(this.yp[1] + (this.y[1] - this.yp[1]) * this.ph) * SW_GAIN / SW_HEAD;
+  }
+}
+</script>
+
+<script id="worklet" type="text/plain">
+class SwarmProc extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.sw = new Swarm(sampleRate, 11025);
+    this.send = 90 / 127; this.wet = 100 / 127; this.pk = 0; this.n = 0; this.o = [0, 0];
+    this.port.onmessage = (e) => {
+      const m = e.data;
+      if (m.top && m.top !== this.sw.top) { const q = this.sw.q16; this.sw = new Swarm(sampleRate, m.top); this.sw.q16 = q; }
+      if (m.knobs) this.sw.set(...m.knobs);
+      if (m.q16 !== undefined) this.sw.q16 = m.q16;
+      if (m.send !== undefined) this.send = m.send;
+      if (m.wet !== undefined) this.wet = m.wet;
+      if (m.top) this.port.postMessage({ ram: this.sw.ramBytes() });
+    };
+  }
+  process(inp, outp) {
+    const a = inp[0], L = outp[0][0], R = outp[0][1] || outp[0][0], o = this.o, sw = this.sw;
+    const n = L.length;
+    for (let i = 0; i < n; i++) {
+      const x = a && a[0] ? (a[0][i] + (a[1] ? a[1][i] : a[0][i])) * .5 : 0;
+      sw.run(x * this.send, o);
+      L[i] = o[0] * this.wet; R[i] = o[1] * this.wet;
+      const v = Math.abs(L[i]); if (v > this.pk) this.pk = v;
+    }
+    if ((this.n += n) > 4096) { this.port.postMessage({ pk: this.pk, clk: sw.clk }); this.pk = 0; this.n = 0; }
+    return true;
+  }
+}
+registerProcessor("swarm", SwarmProc);
+</script>
+
+<script>
+const $ = (i) => document.getElementById(i), SR = 44100;
+const KNOBS = [
+  { n: "CLOCK", v: 100, h: "CLOCK: slows the swarm's clock. Moving it drags the pitch of what's stored; slower also means longer and darker." },
+  { n: "SMEAR", v: 70, h: "SMEAR: 0 = separate echoes you can count, up = they melt into a wash." },
+  { n: "FDBK", v: 70, h: "FDBK: how much comes back round. The very top holds the sound." },
+  { n: "TONE", v: 90, h: "TONE: dark to open, more at each trip round. The clock sets the ceiling." },
+  { n: "SPRD", v: 64, h: "SPRD (a trial knob): 0 = the taps bunch up close, the middle = as designed, the top = spread wide. Slide it to hear them bend." },
+  { n: "REPT", v: 0, h: "REPT (a trial 5th knob): feedback on each stretch between the taps. Up = faster, denser repeats; the tail stays as long." }];
+let ac = null, node = null, wetG, dryG, inG, src = null, stream = null, active = null, fileBuf = null, ready = null;
+
+/* ---- the knobs */
+function dialSvg(v) {
+  const a0 = -135, a = a0 + 270 * v / 127, R = 40, P = (d) => { const t = (d - 90) * Math.PI / 180; return [50 + R * Math.cos(t), 50 + R * Math.sin(t)]; };
+  const arc = (x, y) => { const [ax, ay] = P(x), [bx, by] = P(y); return `M${ax.toFixed(1)} ${ay.toFixed(1)}A${R} ${R} 0 ${y - x > 180 ? 1 : 0} 1 ${bx.toFixed(1)} ${by.toFixed(1)}`; };
+  const [ex, ey] = P(a);
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${arc(a0, 135)}" fill="none" stroke="#444" stroke-width="9"/>` +
+    (v > 0 ? `<path d="${arc(a0, a)}" fill="none" stroke="#a06cff" stroke-width="9"/>` : "") +
+    `<line x1="50" y1="50" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#fff" stroke-width="7"/></svg>`;
+}
+const knobV = (n) => KNOBS.find((k) => k.n === n).v;
+function sendKnobs() { if (node) node.port.postMessage({ knobs: ["CLOCK", "SMEAR", "FDBK", "TONE", "REPT", "SPRD"].map(knobV) }); }
+KNOBS.forEach((k) => {
+  const d = document.createElement("div");
+  d.className = "dial"; d.tabIndex = 0; d.setAttribute("role", "slider");
+  d.setAttribute("aria-label", k.n); d.setAttribute("aria-valuemin", "0"); d.setAttribute("aria-valuemax", "127");
+  const draw = () => { d.innerHTML = `<div class="n">${k.n}</div>${dialSvg(k.v)}<div class="v">${k.v}</div>`; d.setAttribute("aria-valuenow", k.v); };
+  const put = (v) => { k.v = Math.max(0, Math.min(127, Math.round(v))); draw(); sendKnobs(); $("hint").textContent = k.h; };
+  let y0 = 0, v0 = 0;
+  d.onpointerdown = (e) => { d.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = k.v; d.focus(); $("hint").textContent = k.h; };
+  d.onpointermove = (e) => { if (d.hasPointerCapture(e.pointerId)) put(v0 + (y0 - e.clientY) * .6); };
+  d.onwheel = (e) => { e.preventDefault(); put(k.v - Math.sign(e.deltaY) * 2); };
+  d.onkeydown = (e) => {
+    const s = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (s) { e.preventDefault(); put(k.v + s); }
+  };
+  draw();
+  $("dials").append(d);
+});
+
+/* ---- the test sounds, made here */
+const mkBuf = (sec) => ac.createBuffer(2, Math.floor(sec * SR), SR);
+function addKick(d, at) { const s = Math.floor(at * SR); let ph = 0; for (let i = 0; i < SR * .35 && s + i < d.length; i++) { const t = i / SR; ph += 2 * Math.PI * (48 + 110 * Math.exp(-t * 34)) / SR; d[s + i] += Math.sin(ph) * Math.exp(-t * 9) * .8; } }
+function addSnare(d, at, g = .55) { const s = Math.floor(at * SR); let ph = 0, lp = 0; for (let i = 0; i < SR * .22 && s + i < d.length; i++) { const t = i / SR, n = Math.random() * 2 - 1; lp += (n - lp) * .55; ph += 2 * Math.PI * 190 / SR; d[s + i] += g * ((n - lp) * Math.exp(-t * 22) + Math.sin(ph) * .6 * Math.exp(-t * 32)); } }
+function addHat(d, at) { const s = Math.floor(at * SR); let lp = 0; for (let i = 0; i < SR * .05 && s + i < d.length; i++) { const n = Math.random() * 2 - 1; lp += (n - lp) * .7; d[s + i] += (n - lp) * Math.exp(-i / SR * 110) * .25; } }
+function addPluck(d, at, f, g = .22) { const s = Math.floor(at * SR); for (let i = 0; i < SR * .7 && s + i < d.length; i++) { const t = i / SR, w = 2 * Math.PI * f * t; d[s + i] += g * Math.sin(w + 3 * Math.exp(-t * 9) * Math.sin(w)) * Math.exp(-t * 5) * Math.min(1, i / 40); } }
+const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function makeSound(kind) {
+  const beat = .5;
+  if (kind === "drums") {
+    const b = mkBuf(beat * 8), d = b.getChannelData(0);
+    for (let i = 0; i < 8; i++) { if (i % 2 === 0) addKick(d, i * beat); else addSnare(d, i * beat); addHat(d, (i + .5) * beat); }
+    addKick(d, 3.5 * beat);
+    b.copyToChannel(d, 1); return { b, loop: true };
+  }
+  if (kind === "chords") {
+    const b = mkBuf(beat * 8), d = b.getChannelData(0);
+    [[0, [48, 60, 63, 67]], [3, [46, 58, 62, 65]], [6, [44, 60, 63, 68]]].forEach(([at, ns]) => ns.forEach((n) => addPluck(d, at * beat, midi(n))));
+    b.copyToChannel(d, 1); return { b, loop: true };
+  }
+  const b = mkBuf(.4), d = b.getChannelData(0);
+  addSnare(d, 0, .8); b.copyToChannel(d, 1);
+  return { b, loop: false };
+}
+
+/* ---- audio */
+async function start() {
+  if (ready) return ready;
+  ready = (async () => {
+    ac = new AudioContext({ sampleRate: SR, latencyHint: "interactive" });
+    const code = $("dsp").textContent + $("worklet").textContent;
+    const u = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+    await ac.audioWorklet.addModule(u);
+    node = new AudioWorkletNode(ac, "swarm", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+    inG = ac.createGain(); wetG = ac.createGain(); dryG = ac.createGain();
+    const lim = ac.createDynamicsCompressor();          /* (only so a wild FDBK can't hurt your ears) */
+    lim.threshold.value = -3; lim.ratio.value = 20; lim.attack.value = .002; lim.release.value = .1; lim.knee.value = 2;
+    inG.connect(node); inG.connect(dryG); node.connect(wetG); wetG.connect(lim); dryG.connect(lim); lim.connect(ac.destination);
+    node.port.onmessage = (e) => {
+      const m = e.data;
+      if (m.pk !== undefined) { $("meter").style.width = Math.min(100, m.pk * 100) + "%"; clkNow = m.clk; info(); }
+      if (m.ram) { ramNow = m.ram; info(); }
+    };
+    levels(); sendKnobs();
+    node.port.postMessage({ top: +$("clk").value, q16: $("q16").checked });
+    sendKnobs();
+  })();
+  await ready;
+  await ac.resume();
+}
+function stopSrc() {
+  if (src) { try { src.stop(); } catch (e) {} try { src.disconnect(); } catch (e) {} src = null; }
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+}
+function mark(id) { active = id; document.querySelectorAll("#sources button").forEach((b) => b.classList.toggle("on", b.dataset.id === id)); }
+async function play(kind) {
+  await start(); await ac.resume();
+  stopSrc();
+  const s = kind === "file" ? { b: fileBuf, loop: true } : makeSound(kind);
+  src = ac.createBufferSource(); src.buffer = s.b; src.loop = s.loop; src.connect(inG); src.start();
+  mark(s.loop ? kind : null);
+  $("status").textContent = "";
+}
+async function usb() {
+  await start(); await ac.resume();
+  stopSrc(); mark("usb");
+  try {
+    const probe = await navigator.mediaDevices.getUserMedia({ audio: true }); probe.getTracks().forEach((t) => t.stop());
+    const ds = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+    const fm = ds.find((d) => /fm-?1|felucca|bbl|m-?vave/i.test(d.label));
+    if (!fm) { mark(null); $("status").textContent = "No FM-1 found. Plug it in by USB, switch it on and try again."; return; }
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: fm.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } });
+    src = ac.createMediaStreamSource(stream); src.stop = () => {}; src.connect(inG);
+    $("status").textContent = "Listening to: " + fm.label + ". Use headphones on the PC, and set REV to 0 on the FM-1.";
+  } catch (e) { mark(null); $("status").textContent = "Could not open the FM-1: " + e.message; }
+}
+[["drums", "DRUMS"], ["chords", "CHORDS"], ["snare", "ONE HIT"], ["file", "YOUR SAMPLE"], ["usb", "FM-1 USB"], ["stop", "STOP"]].forEach(([id, label]) => {
+  const b = document.createElement("button"); b.textContent = label; b.dataset.id = id;
+  b.onclick = async () => {
+    try {
+      if (id === "stop") { stopSrc(); mark(null); $("status").textContent = ""; }
+      else if (id === "file") $("file").click();
+      else if (id === "usb") await usb();
+      else await play(id);
+    } catch (e) { $("status").textContent = "Problem: " + e.message; }
+  };
+  $("sources").append(b);
+});
+$("file").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { await start(); fileBuf = await ac.decodeAudioData(await f.arrayBuffer()); await play("file"); $("status").textContent = "Looping: " + f.name; }
+  catch (err) { $("status").textContent = "Could not read that file: " + err.message; }
+};
+
+/* ---- levels and limits */
+function levels() {
+  ["send", "wet", "dry"].forEach((i) => { $(i + "v").textContent = $(i).value; });
+  if (!node) return;
+  const k = (i) => { const v = $(i).value / 127; return v * v; };
+  node.port.postMessage({ send: k("send") * 1.6, wet: k("wet") * 1.6 });
+  dryG.gain.value = k("dry") * 1.6;
+}
+["send", "wet", "dry"].forEach((i) => { $(i).oninput = levels; });
+let ramNow = 0, clkNow = 0;
+function info() {
+  const top = +$("clk").value, tank = 86, host = 30;                 /* multiplies per tick, per output sample: an estimate */
+  const cost = (tank * top + host * SR) / (30 * 11025 + 8 * SR);
+  $("info").textContent = `Memory ${(ramNow / 1024).toFixed(1)} KB (today's reverb: 13 KB). Clock now ${(clkNow / 1000).toFixed(1)} kHz. ` +
+    `A rough guess at the CPU: ${cost.toFixed(1)}x today's reverb, only the FM-1 can tell us for sure.`;
+}
+$("clk").onchange = () => { if (node) { node.port.postMessage({ top: +$("clk").value }); sendKnobs(); } };
+$("q16").onchange = () => { if (node) node.port.postMessage({ q16: $("q16").checked }); };
+levels(); $("info").textContent = "Press a sound to start.";
+</script>
+</body></html>
