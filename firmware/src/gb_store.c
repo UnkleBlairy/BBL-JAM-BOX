@@ -681,18 +681,25 @@ static int jam_apply(uint8_t *in, uint32_t len)
         jam_r(&r, ob, sz);
         memcpy(&t16, ob, 2);
         fxl.trig = t16;
-        memcpy(fxl.lk, ob + 2, 32);
-        for (i = 0; i < 16u; i++)
+        for (i = 0; i < 16u; i++) {
+            memcpy(&t16, ob + 2u + 2u * i, 2);
+            fxl.lk[i] = t16;
             memcpy(fxl.v[i], ob + 34u + ng * i, ng);
-    } else if (sz == 8u + 2u + 2u * FXN + FXN * 15u + 6u) {   /* (64 steps, 15 locks a step: before PAN) */
-        static uint8_t ob[8u + 2u + 2u * FXN + FXN * 15u + 6u];
+        }
+    } else if (sz == 8u + 2u + 2u * FXN + FXN * 15u + 6u || sz == 8u + 2u + 2u * FXN + FXN * 16u + 6u) {
+        /* (64 steps, 15 or 16 locks a step: before PAN, before SMEAR) */
+        static uint8_t ob[8u + 2u + 2u * FXN + FXN * 16u + 6u];
+        uint32_t ng = (sz - 16u - 2u * FXN) / FXN;
         jam_r(&r, ob, sz);
         memset(&fxl, 0, sizeof fxl);
         memcpy(&fxl.trig, ob, 8);
         memcpy(&fxl.len, ob + 8, 2);
-        memcpy(fxl.lk, ob + 10, 2u * FXN);
-        for (i = 0; i < FXN; i++)
-            memcpy(fxl.v[i], ob + 10u + 2u * FXN + 15u * i, 15);
+        for (i = 0; i < FXN; i++) {
+            uint16_t t16;
+            memcpy(&t16, ob + 10u + 2u * i, 2);
+            fxl.lk[i] = t16;
+            memcpy(fxl.v[i], ob + 10u + 2u * FXN + ng * i, ng);
+        }
     } else {
         jam_r(&r, sz == sizeof fxl ? (void *)&fxl : 0, sz);
     }

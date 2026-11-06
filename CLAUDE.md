@@ -116,7 +116,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   a knob = lock. Locked dials show inverted (like macros). Hold step + OCT-
   clears that step's locks. Every knob locks: all sound pages incl. machine,
   every LFO setting and the master controls (DJ,
-  COMB, delay TIME/FDBK/TONE, reverb SIZE/DAMP/TYPE: motion.c MOTION_G, ids
+  COMB, delay TIME/FDBK/TONE, reverb CLOCK/FDBK/FILT/SMEAR: motion.c MOTION_G, ids
   P_COUNT+j). Not the CLOCK page. Removing a step removes its locks.
 - No OCT+ second sets of knobs. OCT+ held + knob = a temporary change (ui_input.c
   mom_*): let go of OCT+ and it snaps back (no keep). On PERF too (DJ, COMB MIX, TUNE; not FADE).
@@ -178,14 +178,11 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   (MFX_CSLOPE), the comb loop soft-limits (mfx_soft), the DJ filter updates
   every 32 samples with smooth resonance. Test with a sine + 2nd-difference
   check (jump ~20 = clean) before changing mfx.c.
-- ONE reverb only (streamlined): QUAD (fx.c rev_quad), a 90s rack plate
-  (Dattorro tank at 11 kHz, stereo). ROOM/SPRING/HALL are not in this build.
-  VERB page (FX track): TIME, DAMP, GRIT. Clean by default; GRIT (G_RTYPE's id,
-  squared so it only bites near the top) adds aliasing, sample-hold and down to
-  8 bits. TIME 0..126 = RT60 0.3 s..~9 s (~3.5 s at 90); TIME 127 = FREEZE.
-  QUAD maths is 64-bit and rounds toward 0 (qmul): no overflow crackle, and
-  tails die to exactly 0 (rounding to the nearest left a faint tone circling
-  for ever). FREEZE rounds to the nearest so its tail holds.
+- ONE reverb (Blair's design, replaced QUAD, confirmed on the FM-1 2026-11-06; rev_swarm.c, tables tools/gen_swarm_tables.py, the browser lab docs/swarmlab.html is its reference): two 4-tap lines,
+  left and right half a spacing apart, on their own clock. VERB page (FX track): CLOCK (G_RSIZE; 0..90 slows the clock 2.5 octaves, warping the pitch; 90..127 shrinks the spacing 63 ms -> 1 ms, a pitched comb),
+  FDBK (G_RDAMP; ring time per second, not per trip; 127 = HOLD, LFOs stay short of it), FILT (G_RTYPE, -64..63, 0 open; a steep low pass / high pass on input + feedback, so the first repeat has it and every trip
+  takes more), SMEAR (G_DMIX; clean echoes to a wash). Old kits load as CLOCK 90, FDBK 60, FILT 0, SMEAR 90: still a reverb. Plain numbers, as in the lab (its FILT 64 = 0). 16-bit memory rounding toward 0: tails die to exactly 0, Q25 filter
+  states and a Q27 low cut or they stick and circle. Don't name it after the pedal that inspired it. Reverb LFO DESTs: R.CLK R.FBK R.FLT SMEAR.
 - Mutes (seq.c keyboard_block): hold OCT+ and press black key 1-6 (the track
   keys, = track 1-6). Quick press latches the mute, holding mutes only while
   held. With OCT+ held those keys don't select the track.
@@ -247,11 +244,11 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - LFO DEST skips DIST and CHO (their effects are gone; ids kept for old saves).
 - LFO DEST reaches every knob that moves smoothly (mod.c MDX, appended after
   TIME): ATK DEC SUS REL, the ENV DEST and LFO DEST amounts (E.x, L.x), the
-  delay (DTIME DFDBK DTONE), the reverb (RTIME RDAMP GRIT), RES, the filter
+  delay (DTIME DFDBK DTONE), the reverb (R.CLK R.FBK R.FLT SMEAR), RES, the filter
   envelope (F.x), the comb (C.MIX CTUNE CFDBK CDAMP) and DJ. Not the knobs that
   switch (TYPE WAVE DEST MACH SYNC TRIG). The delay, reverb, comb and DJ are
   shared: every track's LFO on one adds up (fx.c mod_g_begin). The reverb never
-  wobbles into FREEZE. Names are 5 letters at most (that's what fits).
+  wobbles into HOLD. Names are 5 letters at most (that's what fits).
 - Drum tracks (BD SD HH CYM PERC) play one voice: a new hit takes over the
   sounding one (in place, no click) and any other fades (voice.c trk_note_on).
 - Kick knobs: TUNE PNCH CLIK FM | RATIO FOLD CRSH. PNCH is the pitch drop's
@@ -277,10 +274,10 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - FX TRACK (fxl_sel; black key 7 in SEQ mode, or ALGO turned past 6, ALGO back = the track it came from; ui.c fxt_set): its own pages; no X
   screens: a button with no page on this side switches sides (GLO on a track = the FX track's PERF; OSC/ARP
   on the FX track = back to the track; ui.c fxt_set, side_page). SEQ tapped on PERF = back to the track's
-  page with the steps on. GLO (PERF COMB DJ AMP) is the FX track's only. FX button = DELAY (TIME FDBK TONE) / VERB (TIME DAMP GRIT), only here;
+  page with the steps on. GLO (PERF COMB DJ AMP) is the FX track's only. FX button = DELAY (TIME FDBK TONE) / VERB (CLOCK FDBK FILT SMEAR), only here;
   FILTER / ENV / LFO buttons (left to right) = its LFO 1 / 2 / 3 (RATE: synced note values, WAVE SIN TRI UP DOWN SQR S&H,
   0..1 from the knob's value, DEST, AMT; mod.c fxlfo_*, restart at PLAY). DESTs: AMP DJ the comb's 4, the
-  delay's 3, the reverb's 3, D.SND R.SND (every track's sends: AMT left ducks them), D.OUT R.OUT (the
+  delay's 3, the reverb's 4, D.SND R.SND (every track's sends: AMT left ducks them), D.OUT R.OUT (the
   echoes / the reverb's sound: the sidechain duck). Hold FILTER/ENV/LFO on the FX track = the picker for
   LFO 1/2/3. Macros can hold AMP and every FX LFO knob. Clearing an FX lane trig/lock puts the knobs back
   at once (ui.c fxl_refresh). Tracks' FX button = SENDS (DLY, REV); FX double-tapped (350 ms) on a track = the FX track's DELAY (ui_input.c page_tap), back on a track = SENDS again. Storage: the old unused

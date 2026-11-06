@@ -52,7 +52,7 @@
  * Nothing active (every slot with SRC, DST or AMT at 0): no work, and the sound is bit-identical. */
 enum { MS_OFF, MS_LFO, MS_ENV, MS_VEL, MS_KEY, MS_RAND, MS_MODW, MS_AT, MS_EXPR, MS_SH, MS_SLEW, MS_FENV, MS_N };
 enum { MD_OFF, MD_PITCH, MD_CUT, MD_SHP, MD_AMP, MD_PAN, MD_DIST, MD_CHO, MD_DLY, MD_REV, MD_RATE, MD_VIB, MD_E1,
-       MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME, MD_X0, MD_N = MD_X0 + 45 };   /* (append-only: the stored values keep their meaning) */
+       MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME, MD_X0, MD_N = MD_X0 + 46 };   /* (append-only: the stored values keep their meaning) */
 /* SIMPLE: MD_X0 and up, every other knob that moves smoothly, per block (AMT 64 = the whole range, as E1..E8): a track
  * parameter, or 0x80 | a global (the delay, the reverb, the comb, the DJ filter: one for every track, the tracks'
  * offsets add up, fx.c mod_g_begin). Not the knobs that switch (TYPE WAVE DEST MACH SYNC TRIG) */
@@ -61,7 +61,7 @@ static const uint8_t MDX[MD_N - MD_X0] = {P_ATK, P_DEC, P_SUS, P_REL, P_ED_FLT, 
     P_FLT_RES, P_FE_AMT, P_FE_ATK, P_FE_DEC, P_FE_SUS, P_FE_REL, 0x80 | G_SYNC, 0x80 | G_CRATE, 0x80 | G_CDEPTH,
     0x80 | G_INFO, 0x80 | G_MIDI, P_LN0, P_LN1, P_LN2,
     P_FTYPE, P_LWAVE, P_LPHASE, P_LFADE, P_LSYNC, P_LTRIG, P_LPOL, P_LEVEL,
-    P_FM3_ATK, P_FM3_DEC, P_FM4_ATK, P_FM4_DEC, P_FM3_LEVEL, P_FM4_LEVEL};   /* (FM SYN's C.ATK .. DTUN) */   /* (touch modulation: knobs that step, stepping) */
+    P_FM3_ATK, P_FM3_DEC, P_FM4_ATK, P_FM4_DEC, P_FM3_LEVEL, P_FM4_LEVEL, 0x80 | G_DMIX};   /* (FM SYN's C.ATK .. DTUN) */   /* (touch modulation: knobs that step, stepping) */
 #define MD_GLOBAL(d) ((d) >= MD_X0 && (d) < MD_N && (MDX[(d) - MD_X0] & 0x80u))
 _Static_assert(NELEM(N_MSRC) == MS_N && NELEM(N_MDST) == MD_N, "N_MSRC / N_MDST == MS_* / MD_*");
 _Static_assert(P_M2SRC == P_M1SRC + 3 && P_M4AMT == P_M1SRC + 11 && P_M4AMT + 1 == P_FM1_ATK, "matrix slots: 3 ids each");
@@ -244,7 +244,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
 
 /* SIMPLE: the globals the tracks' slots move (MD_GLOBAL), around the master's block (fx.c mix_block): each track's
  * offset of its own sources (as mod_begin), added up; the values as they were go back after (mod_g_end), so nothing
- * outside the audio ISR sees them. TIME (reverb) stays short of FREEZE unless it is there */
+ * outside the audio ISR sees them. The reverb's FDBK stays short of its hold unless it is there */
 #define MG_N 24u
 static uint8_t mg_n, mg_id[MG_N];
 static int16_t mg_keep[MG_N], mg_base[MG_N];
@@ -273,7 +273,7 @@ static uint32_t mg_slot(uint32_t g, int32_t *off)       /* global g's place in m
 static const uint8_t FXL_ID[3][4] = {{G_F1RATE, G_F1WAVE, G_F1DEST, G_F1AMT}, {G_F2RATE, G_F2WAVE, G_F2DEST, G_F2AMT},
                                      {G_F3RATE, G_F3WAVE, G_F3DEST, G_F3AMT}};   /* RATE WAVE DEST AMT */
 static const uint8_t FXD_G[NELEM(N_FXDST)] = {0xFFu, G_AMP, G_MIDI, G_SYNC, G_CRATE, G_CDEPTH, G_INFO, G_DTIME, G_DFDBK,
-                                              G_DCOLOR, G_RSIZE, G_RDAMP, G_RTYPE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, G_PAN};
+                                              G_DCOLOR, G_RSIZE, G_RDAMP, G_RTYPE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, G_PAN, G_DMIX};
 static struct { uint32_t ph, rnd; } fxlfo[3];
 static uint32_t fxlfo_seed = 0x6C8E9CF5u;
 static int32_t fxs_gain[4] = {32767, 32767, 32767, 32767};   /* this block's: the delay's sends, the reverb's, the
@@ -364,7 +364,7 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
     }
     for (j = 0; j < mg_n; j++) {
         uint32_t g = mg_id[j];
-        int32_t mx = g == G_RSIZE && mg_base[j] < GP[g].max && off[j] ? GP[g].max - 1 : GP[g].max;
+        int32_t mx = g == G_RDAMP && mg_base[j] < GP[g].max && off[j] ? GP[g].max - 1 : GP[g].max;
         song.g[g] = (int16_t)clamp(mg_base[j] + off[j], GP[g].min, mx);
     }
 }

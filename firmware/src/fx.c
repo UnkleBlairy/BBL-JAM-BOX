@@ -4,88 +4,16 @@
  * shared buses (chorus, tempo delay, reverb). Mono buses, stereo dry mix. */
 #define DLY_LEN 65536u           /* 1.49 s: 1/4 fits from 41 BPM, 1/4D from 61, 1/2 from 81 */
 static int16_t dly_buf[DLY_LEN] __attribute__((section(".pool")));
-static const uint16_t REV_COMB[4] = {1116, 1188, 1277, 1356};
-static const uint16_t REV_AP[2] = {556, 441};
-static int16_t rev_comb[1116 + 1188 + 1277 + 1356] __attribute__((section(".pool")));
-static union {                          /* ROOM's allpasses; SPRING's allpass chain (int32: no clamps) */
-    int16_t ap[556 + 441];
-    int32_t sp[(556 + 441) / 2];
-} rev_u __attribute__((section(".pool")));
-#define rev_ap (rev_u.ap)
 static struct {
     uint32_t dly_w;
     int32_t dly_cur;                     /* SIMPLE: the delay time now (Q8 samples), gliding to the knob: the tape / BBD repitch */
     int32_t dly_lp, dly_lp2, dly_hp;     /* the delay's loop: two low-passes, a high-pass */
     uint32_t dly_ph;                     /* .. the tap's slow wobble (a BBD's clock drift) */
-    uint16_t comb_i[4], ap_i[2];
-    int32_t comb_lp[4];
-    uint8_t rtype;                       /* the reverb model running (G_RTYPE: 0 ROOM, 1 SPRING, 2 HALL) */
-    uint16_t sp_w;                       /* SPRING: the loop's write index (SP_MASK) */
-    int32_t sp_lp, sp_hp, sp_he, sp_size;   /* .. its loop low-pass, low cut (and its remainder), the loop
-                                             * length (Q8, glides) */
-    uint32_t sp_ph;                      /* .. the output tap's wobble */
 } fx;
 
-/* SPRING (G_RTYPE 1): one spring of a spring tank, mono like the other buses, in the ROOM's own buffers (no
- * RAM of its own): the input and the loop's return -> a low cut (~110 Hz: a spring carries little bass) ->
- * SP_N stretched first-order allpasses, (a + z^-4) / (1 + a z^-4) (after Valimaki, Parker and Abel: below
- * fs / 8 = 5.5 kHz the group delay rises with frequency, the chirp; each pass round the loop adds more of
- * it: the "boing", the drips) -> the loop's delay line (rev_comb, SP_LEN) -> back through a one-pole
- * low-pass (DAMP) and the decay gain (SIZE). The output: the spring's far end, half way along the loop
- * (the first sound 15 .. 30 ms after the send: the tank's own pre-delay; a slow wobble of a sample or two
- * on it), plus a second, quieter pickup at three quarters (a shorter spring beside it: denser). SIZE sets
- * the loop's length (30 .. 60 ms) and its decay; DAMP the loop's low-pass. The allpasses' states: 4
- * samples each (int32), in rev_ap's memory. Changing the model fades the old one's block out and clears both buffers. */
-#define SP_LEN 4096u                     /* the loop's line in rev_comb (4937 samples) */
-#define SP_MASK (SP_LEN - 1u)
-#define SP_N 10u                         /* allpass stages */
-#define SP_A 2867                        /* their coefficient, Q12 (0.7: Q12 keeps (x - o) * a in 32 bits up to
-                                          * |x - o| < 749000, far past any peak the chain reaches) */
-_Static_assert(sizeof rev_comb / 2u >= SP_LEN && sizeof rev_u.sp / 4u >= 4u * (SP_N + 1u), "SPRING in ROOM's buffers");
-
-/* HALL (G_RTYPE 2, 1.2): a smooth, dense, stereo reverb, again in ROOM's buffers (its few states and one block
- * of work in the pool, no .bss). ROOM's 4 combs each ring on their own (the metallic tone); here every echo
- * goes round 8 lines that all feed each other, and they run at half the rate (22.05 kHz: the same memory holds
- * twice the time, so twice the resonances, at half the work; the tail stops near 10 kHz, as a hall's air
- * does). The send (every other sample of it, low-passed 1 2 1; ROOM's level) -> a low cut (~110 Hz: no boom
- * in a long tail) -> 2 allpass diffusers (rev_ap: a drum's click smeared into a burst) -> into the 8 lines
- * (rev_comb, mutually prime lengths, 21 .. 34 ms). Lines 1, 2, 4, 7 are read through slow sines (+-HL_MOD
- * samples, between samples; 0.37 or 0.74 Hz, each in its own phase): the resonances drift instead of ringing.
- * Lines 0, 3, 5, 6, read at their ends, go through a one-pole low-pass (DAMP: the mixing takes every echo
- * through them); every
- * line through its gain (from its length: all decay alike; RT60 below the damping 0.5 s at SIZE 0, 4 s at
- * 90, 9 s at 127; ~2.4 s heard at 90 with DAMP 60); then the 8 x 8 mixing: a conference matrix (Paley,
- * order 8: every line feeds the 7 others, +-1 each, none itself: no flutter at a line's own length), with
- * the send added. Stereo: left lines 0 3 4 -7, right 1 2 5 6 (sums spread over the matrix's rows); the wet
- * bus (mono) gets left + right, rev_side left - right, which mix_block adds to the left and takes from the
- * right (rev_side_mix). Back to 44.1 kHz between samples. Rounding: a loud line's gain rounds to the nearest
- * (the tail decays as it should), a quiet one's towards zero (it ends in exact silence: no limit cycle), and
- * the low-passes keep their steps' remainders (no offset). */
-#define HL_NL 8u                         /* lines */
-#define HL_NAP 2u                        /* diffusers */
-#define HL_NC (CTL / 2u)                 /* a block at half the rate */
-#define HL_MOD 8                         /* the taps' swing, samples (read 2 .. 18 samples short of the end) */
-#define HL_LPM 0x69u                     /* the lines with a low-pass */
-#define HL_KD(d) (32767 - (d) * 180)     /* its coefficient (Q15) for DAMP d: none at 0 .. ~1 kHz at 127 */
-#define HL_LOUD 32                       /* a line this loud (two samples' sum) rounds its gain to the nearest */
-#define HL_OUT 4                         /* the outputs' gain: the level of ROOM's tail */
-static const uint16_t HL_LEN[HL_NL] = {467, 509, 547, 593, 631, 673, 709, 743};   /* (+1 each: the mirror) */
-static const uint16_t HL_AP[HL_NAP] = {131, 307};
-static const int16_t HL_APG[HL_NAP] = {11469, 10240};               /* Q14: 0.7, 0.625 */
-_Static_assert(467 + 509 + 547 + 593 + 631 + 673 + 709 + 743 + HL_NL <= sizeof rev_comb / 2u &&
-               131 + 307 <= sizeof rev_u.ap / 2u, "HALL in ROOM's buffers");
-_Static_assert(CTL % 2u == 0u && HL_NC + 2u * HL_MOD + 2u < 467u && HL_NC <= 131u, "HALL: one wrap a block at most");
-static struct {                          /* HALL's state (in the pool: no .bss) */
-    uint16_t i[HL_NL], d[HL_NAP];        /* the lines' write indices, the diffusers' */
-    int32_t lp[HL_NL], le[HL_NL];        /* the low-passes and their steps' remainders */
-    int32_t x, m, s, hp, he;             /* the send's last sample, its low cut and that step's remainder; the
-                                          * last mid and side out (half rate) */
-    int16_t g[HL_NL], sz;                /* the lines' gains / sqrt(7) (Q14), for SIZE sz - 1 (0: none yet) */
-    uint32_t ph;                         /* the taps' drift */
-    uint8_t side;                        /* sd holds this block's stereo difference (HALL running) */
+static struct {
+    uint8_t side;                        /* sd holds this block's stereo difference */
     int32_t sd[CTL];                     /* the block's left minus right (mix_block: rev_side_mix) */
-    int32_t bx[HL_NC], l[HL_NC], r[HL_NC];   /* the block at half the rate: the diffused send, left, right */
-    int16_t y[HL_NL][HL_NC];             /* the lines' ends, then what goes back into them */
 } hl __attribute__((section(".pool")));
 #define rev_side (hl.sd)
 
@@ -228,171 +156,7 @@ static uint32_t delay_samples(void)
 }
 
 
-#define QV_GAIN 22                                       /* QUAD's outputs: about ROOM's tail */
-/* QUAD (SIMPLE: the one reverb): a 90s rack reverb, a plate tank of the Dattorro kind (Griesinger's figure-of-eight:
- * four input diffusers, then two halves each a modulated allpass, a delay, a damping low-pass, the decay, an allpass, a
- * delay, crossing into the other half) run at a quarter of the rate (11 kHz: the band stops ~5 kHz), filtered in and
- * out so it is clean. GRIT (G_RTYPE, 0..127, squared: only near the top) opens those filters (the old converters'
- * aliasing), holds the samples instead of joining them and takes the bits down to 8. Stereo: taps of both halves (rev_side). TIME 127 is FREEZE: the input
- * fades out, the decay is 1 and the damping opens: the tail holds as long as it is left there. In ROOM's buffers
- * (rev_comb, rev_ap), as SPRING and HALL; a model change clears them */
-#define QV_R 4u                                          /* the rate's divider */
-#define QV_NC (CTL / QV_R)
-enum { QV_D0, QV_D1, QV_D2, QV_D3, QV_MAL, QV_DL1, QV_APL, QV_DL2, QV_MAR, QV_DR1, QV_APR, QV_DR2, QV_NL };
-static const uint16_t QV_LEN[QV_NL] = {37, 27, 95, 70, 169 + 8, 1122, 454, 937, 229 + 8, 1063, 669, 797};
-static const uint8_t QV_IN_AP[QV_NL] = {0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0};   /* 1: in rev_ap, 0: in rev_comb */
-_Static_assert(37 + 27 + 95 + 70 + 1122 + 937 + 1063 + 669 + 797 <= sizeof rev_comb / 2u &&
-               169 + 8 + 454 + 229 + 8 <= sizeof rev_u.ap / 2u, "QUAD in ROOM's buffers");
-static struct {
-    uint16_t w[QV_NL];                                   /* each line's write place */
-    int32_t bw, dl, dr, le, re;                          /* the input's low-pass; the damping low-passes; the halves' ends */
-    int32_t pl, pr, acc[2];                              /* the last outputs (back to 44.1 kHz between them) */
-    int32_t fi[2], fo[4];                                /* the filters in and out (two poles each, a side) */
-    uint32_t ph;                                         /* the modulation */
-    int32_t frz;                                         /* FREEZE's share (Q15) */
-} qv __attribute__((section(".pool")));
-/* QUAD's products: 64-bit (no overflow), rounded toward 0: every pass round the tank can only make a value smaller, so a
- * tail dies out to 0 (rounding to the nearest kept a faint tone circling at ~-79 dB for ever) and leaves no offset.
- * FREEZE (qv_near) rounds to the nearest: there the tail is meant to stay */
-static uint8_t qv_near;
-static inline int32_t qmul(int32_t a, int32_t b)
-{
-    int64_t p = (int64_t)a * b;
-    if (qv_near)
-        return (int32_t)((p + 16384) >> 15);
-    return (int32_t)(p >= 0 ? p >> 15 : -((-p) >> 15));
-}
-static int16_t *qv_buf(uint32_t k)                       /* line k's memory */
-{
-    uint32_t j, oc = 0, oa = 0;
-    for (j = 0; j < k; j++) {
-        if (QV_IN_AP[j])
-            oa += QV_LEN[j];
-        else
-            oc += QV_LEN[j];
-    }
-    return QV_IN_AP[k] ? rev_ap + oa : rev_comb + oc;
-}
-static int16_t *qv_b[QV_NL];
-static const uint16_t QV_DEC[127] = {   /* TIME 0..126 -> the decay (Q15): RT60 0.3 s * e^(TIME / 36.6), ~3.5 s at 90 */
-    1997, 2154, 2317, 2489, 2668, 2854, 3048, 3249, 3458, 3674, 3897, 4127, 4364, 4607, 4857, 5113,
-    5376, 5644, 5918, 6197, 6481, 6770, 7064, 7362, 7664, 7970, 8279, 8592, 8907, 9225, 9545, 9868,
-    10192, 10517, 10844, 11172, 11501, 11830, 12159, 12488, 12816, 13144, 13472, 13798, 14123, 14447, 14769, 15090,
-    15408, 15724, 16038, 16350, 16659, 16965, 17269, 17569, 17867, 18161, 18452, 18739, 19024, 19304, 19581, 19855,
-    20124, 20390, 20653, 20911, 21165, 21416, 21663, 21905, 22144, 22379, 22610, 22837, 23060, 23280, 23495, 23706,
-    23914, 24118, 24318, 24514, 24706, 24895, 25080, 25261, 25439, 25613, 25783, 25950, 26114, 26274, 26430, 26584,
-    26734, 26881, 27025, 27165, 27303, 27437, 27569, 27697, 27823, 27946, 28066, 28183, 28298, 28410, 28519, 28626,
-    28731, 28833, 28932, 29029, 29124, 29217, 29307, 29395, 29481, 29565, 29647, 29727, 29806, 29882, 29956};
-static int32_t qv_tap(uint32_t k, uint32_t back)        /* line k, `back` samples before the next write (1..LEN) */
-{
-    uint32_t L = QV_LEN[k];
-    return qv_b[k][(qv.w[k] + L - back) % L];
-}
-static void qv_put(uint32_t k, int32_t v)
-{
-    qv_b[k][qv.w[k]] = (int16_t)clamp(v, -32767, 32767);
-    if (++qv.w[k] >= QV_LEN[k])
-        qv.w[k] = 0;
-}
-static int32_t qv_ap(uint32_t k, int32_t x, int32_t g)  /* an allpass of line k's length, coefficient g (Q15) */
-{
-    int32_t d = qv_tap(k, QV_LEN[k]), v = x - qmul(d, g);
-    qv_put(k, v);
-    return d + qmul(v, g);
-}
-static int32_t qv_mod(uint32_t k, int32_t x, int32_t g, int32_t ofs)   /* .. with its delay moving +-4 (ofs Q8) */
-{
-    uint32_t L = QV_LEN[k], D = ((L - 8u) << 8) + (uint32_t)(ofs + (4 << 8)), di = D >> 8, fr = D & 255u;
-    int32_t a = qv_tap(k, di), b = qv_tap(k, di + 1u), d = a + (((b - a) * (int32_t)fr) >> 8), v = x - qmul(d, g);
-    qv_put(k, v);
-    return d + qmul(v, g);
-}
-static __attribute__((noinline)) void rev_quad(const int32_t *rev_in, int32_t *out, uint32_t n)
-{
-    uint32_t i, j, k;
-    int32_t sz = song.g[G_RSIZE], freeze = sz >= 127, dec = QV_DEC[clamp(sz, 0, 126)];
-    int32_t dmp = 32767 - song.g[G_RDAMP] * 220, pl = qv.pl, pr = qv.pr;
-    int32_t gr = clamp(song.g[G_RTYPE], 0, 127), q = gr * gr / 127;   /* GRIT, squared: clean until near the top */
-    int32_t kin = 20700 + ((32767 - 20700) * q) / 127, kout = 22000 + ((32767 - 22000) * q) / 127;   /* ~7 / 8 kHz .. open */
-    int32_t hold = q > 64 ? (q - 64) * 520 : 0, bits = 16 - (q * 8) / 127;   /* (hold Q15: 0 .. ~1; 16 .. 8 bits) */
-    (void)n;
-    qv_near = qv.frz != 0 || freeze;
-    if (!qv_b[0])
-        for (k = 0; k < QV_NL; k++)
-            qv_b[k] = qv_buf(k);
-    for (i = 0; i < QV_NC; i++) {
-        int32_t x = 0, a, b, l, r, tri, gin, dk, dp;
-        for (j = 0; j < QV_R; j++) {                     /* down to 11 kHz: two poles, then the four averaged */
-            int32_t xi = qmul(clamp(rev_in[QV_R * i + j], -262143, 262143), 2580);   /* (ROOM's level) */
-            qv.fi[0] += qmul(xi - qv.fi[0], kin);
-            qv.fi[1] += qmul(qv.fi[0] - qv.fi[1], kin);
-            x += qv.fi[1];
-        }
-        x >>= 2;
-        qv.frz += clamp((freeze ? 32768 : 0) - qv.frz, -512, 512);   /* (~23 ms) */
-        gin = 32768 - qv.frz;
-        dk = dec + (int32_t)(((int64_t)(32768 - dec) * qv.frz) >> 15);
-        dp = dmp + (int32_t)(((int64_t)(32767 - dmp) * qv.frz) >> 15);
-        x = (int32_t)(((int64_t)x * gin) >> 15);
-        qv.bw += qmul(x - qv.bw, 20000);                 /* the input's band (the rate does the rest) */
-        a = qv_ap(QV_D0, qv.bw, 24576);
-        a = qv_ap(QV_D1, a, 24576);
-        a = qv_ap(QV_D2, a, 20480);
-        a = qv_ap(QV_D3, a, 20480);
-        qv.ph += 272700u;                                /* ~0.7 Hz */
-        tri = (int32_t)(qv.ph >> 23);                    /* (0 .. 511: up, then down) */
-        tri = (tri < 256 ? tri : 511 - tri) * 8 - (4 << 8);   /* (-4 .. +4 samples, Q8) */
-        tri = (int32_t)(((int64_t)tri * gin) >> 15);     /* (FREEZE: still, so nothing smooths the tail away) */
-        /* the left half, fed by the right's end; the right, by the left's */
-        l = qv_mod(QV_MAL, a + qmul(qv.re, dk), -22938, tri);
-        b = qv_tap(QV_DL1, QV_LEN[QV_DL1]);
-        qv_put(QV_DL1, l);
-        qv.dl += qmul(b - qv.dl, dp);
-        b = qv_ap(QV_APL, qmul(qv.dl, dk), 16384);
-        l = qv_tap(QV_DL2, QV_LEN[QV_DL2]);
-        qv_put(QV_DL2, b);
-        r = qv_mod(QV_MAR, a + qmul(qv.le, dk), -22938, -tri);
-        b = qv_tap(QV_DR1, QV_LEN[QV_DR1]);
-        qv_put(QV_DR1, r);
-        qv.dr += qmul(b - qv.dr, dp);
-        b = qv_ap(QV_APR, qmul(qv.dr, dk), 16384);
-        r = qv_tap(QV_DR2, QV_LEN[QV_DR2]);
-        qv_put(QV_DR2, b);
-        qv.le = l;
-        qv.re = r;
-        /* the taps: both halves to each side, then GRIT's bits */
-        l = qv_tap(QV_DL1, 67) + qv_tap(QV_DL1, 749) - qv_tap(QV_APL, 400) + qv_tap(QV_DL2, 503) - qv_tap(QV_DR1, 501) -
-            qv_tap(QV_APR, 47) - qv_tap(QV_DR2, 269);
-        r = qv_tap(QV_DR1, 89) + qv_tap(QV_DR1, 914) - qv_tap(QV_APR, 309) + qv_tap(QV_DR2, 674) - qv_tap(QV_DL1, 532) -
-            qv_tap(QV_APL, 84) - qv_tap(QV_DL2, 30);
-        l = qmul(l, 19661);
-        r = qmul(r, 19661);
-        if (bits < 16) {
-            int32_t h = 1 << (15 - bits);
-            l = (l + h) & ~(2 * h - 1);
-            r = (r + h) & ~(2 * h - 1);
-        }
-        for (j = 0; j < QV_R; j++) {                     /* back to 44.1 kHz, between the two (GRIT: held), one pole */
-            int32_t lo = pl + (((l - pl) * (int32_t)(j + 1u)) >> 2), ro = pr + (((r - pr) * (int32_t)(j + 1u)) >> 2);
-            lo += qmul(pl - lo, hold);
-            ro += qmul(pr - ro, hold);
-            qv.fo[0] += qmul(lo - qv.fo[0], kout);
-            qv.fo[1] += qmul(qv.fo[0] - qv.fo[1], kout);
-            qv.fo[2] += qmul(ro - qv.fo[2], kout);
-            qv.fo[3] += qmul(qv.fo[2] - qv.fo[3], kout);
-            lo = qv.fo[1];
-            ro = qv.fo[3];
-            out[QV_R * i + j] += ((lo + ro) >> 1) * QV_GAIN;
-            rev_side[QV_R * i + j] = ((lo - ro) >> 1) * QV_GAIN;
-        }
-        pl = l;
-        pr = r;
-    }
-    qv.pl = pl;
-    qv.pr = pr;
-    hl.side = 1;
-}
-
+#include "rev_swarm.c"                                  /* the reverb */
 
 #if FELUCCA_CPU2
 /* the dry mix and the sends, as each core adds its parts into them (after Jangada: mx[1] is the second core's,
@@ -441,8 +205,7 @@ static void gain_ramp(int32_t *buf, uint32_t n, int32_t *cur, int32_t to)
 static void fx_panic(void)
 {
     memset(dly_buf, 0, sizeof dly_buf);
-    memset(rev_comb, 0, sizeof rev_comb);
-    memset(&rev_u, 0, sizeof rev_u);
+    rev_swarm_clear();
     memset(mfx_cb, 0, sizeof mfx_cb);
 }
 static int32_t fxs_cur[4] = {32767, 32767, 32767, 32767}, amp_cur = 32767, amp_cr = 32767;   /* (mod.c fxs_gain's, AMP's, as the last block ended) */
@@ -458,7 +221,7 @@ static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
         hpk = tn > 0 ? 700 + tn * 130 : 700;
     }
 #define SIMPLE_DT(dl) (fx.dly_cur)
-    int32_t dmix = song.g[G_DMIX] * 258;
+    int32_t dmix = 90 * 258;                            /* (the delay's level; G_DMIX is the reverb's SMEAR now) */
     int32_t rt;
     for (i = 0; i < n; i++) {
         int32_t y = 0, x;
@@ -502,13 +265,13 @@ static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
     (void)rt;
     gain_ramp(wet, n, &fxs_cur[2], fxs_gain[2]);        /* (SIMPLE: the FX LFOs' D.OUT: the echoes) */
     if (fxs_gain[3] >= 32767 && fxs_cur[3] >= 32767) {
-        rev_quad(rev_in, wet, n);                       /* SIMPLE: the one reverb */
+        rev_swarm(rev_in, wet, n);                      /* SIMPLE: the one reverb */
     } else {                                            /* (.. R.OUT: the reverb's own, its stereo side too) */
         static int32_t rw[CTL];
         int32_t c = fxs_cur[3];
         for (i = 0; i < n; i++)
             rw[i] = 0;
-        rev_quad(rev_in, rw, n);
+        rev_swarm(rev_in, rw, n);
         gain_ramp(rev_side, n, &c, fxs_gain[3]);
         gain_ramp(rw, n, &fxs_cur[3], fxs_gain[3]);
         for (i = 0; i < n; i++)
@@ -516,7 +279,7 @@ static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
     }
 }
 
-/* after the buses: HALL's stereo difference to the left and from the right of the dry mix (the wet bus adds the
+/* after the buses: the reverb's stereo difference to the left and from the right of the dry mix (the wet bus adds the
  * same to both) */
 static __attribute__((noinline)) void rev_side_mix(int32_t *l, int32_t *r, uint32_t n)
 {
@@ -828,7 +591,7 @@ static void mix_block(int32_t *out, uint32_t n)
     gain_ramp(send_r, n, &fxs_cur[1], fxs_gain[1]);
     fx_buses(send_d, send_r, wet, n);
     if (hl.side)
-        rev_side_mix(mix_l, mix_r, n);                  /* HALL: stereo */
+        rev_side_mix(mix_l, mix_r, n);                  /* the reverb's stereo */
     if (scope_mix)
         scope_take_mix(n);
     if (perf) {

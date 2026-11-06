@@ -1667,7 +1667,7 @@ static __attribute__((noinline)) void cin_record(void)
  * from it to the lane's next trig (mod.c mg_ov: over the knob's own value, which the knob still sets); a trig with none
  * puts them back. Stopping puts them back. Not saved (patterns never are) */
 #define FXN 64u
-static struct { uint64_t trig; int16_t len; uint16_t lk[FXN]; int8_t v[FXN][MOTION_NG]; } fxl = {0, 16};
+static struct { uint64_t trig; int16_t len; uint32_t lk[FXN]; int8_t v[FXN][MOTION_NG]; } fxl = {0, 16};
 static uint32_t fxl_pos;                                /* the step playing */
 static uint32_t fxl_len(void) { return fxl.len >= 1 && fxl.len <= (int16_t)FXN ? (uint32_t)fxl.len : 16u; }
 static void fxl_step(uint32_t s)

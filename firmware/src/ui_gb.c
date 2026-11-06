@@ -629,8 +629,8 @@ static void gb_fill(gb_view_t *v)
             str_cpy(v->val[k], tm_name(TSEL, (uint32_t)cur % MD_N), sizeof v->val[k]);
         if (smp && vp >= TSEL->p && vp < TSEL->p + P_COUNT)
             v->vic[k] = (uint8_t)smp_format((uint32_t)(vp - TSEL->p), cur, v->val[k]);
-        if (vp == &song.g[G_RSIZE] && cur >= 127)       /* the reverb's TIME at the top: FREEZE (fx.c rev_quad) */
-            str_cpy(v->val[k], "FREEZE", sizeof v->val[k]);
+        if (vp == &song.g[G_RDAMP] && cur >= 127)       /* the reverb's FDBK at the top holds (rev_swarm.c) */
+            str_cpy(v->val[k], "HOLD", sizeof v->val[k]);
         if (str_eq(v->val[k], "CYM"))                 /* (too wide beside a negative value) */
             str_cpy(v->val[k], "CY", sizeof v->val[k]);
         r = RATIO(d, enum_rank(d, cur));

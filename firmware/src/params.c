@@ -12,7 +12,7 @@ static const uint8_t LSYNC_DIV[11] = {0, 9, 8, 7, 6, 0, 1, 4, 2, 5, 3};
 static const char *const N_FXRATE[] = {"4BAR", "2BAR", "1/1", "1/2", "1/4", "1/8", "8T", "1/16", "16T", "1/32"};
 static const char *const N_FXWAVE[] = {"SIN", "TRI", "UP", "DOWN", "SQR", "S&H"};
 static const char *const N_FXDST[] = {"OFF", "AMP", "DJ", "C.MIX", "CTUNE", "CFDBK", "CDAMP", "DTIME", "DFDBK", "DTONE",
-                                      "RTIME", "RDAMP", "GRIT", "D.SND", "R.SND", "D.OUT", "R.OUT", "PAN"};
+                                      "R.CLK", "R.FBK", "R.FLT", "D.SND", "R.SND", "D.OUT", "R.OUT", "PAN", "SMEAR"};
 enum { FXD_DSND = 13, FXD_PAN = 17 };                                  /* (D.SND R.SND D.OUT R.OUT: mod.c fxs_gain 0..3) */
 static const char *const N_LTRIG[] = {"NOTE", "FREE"};
 static const char *const N_LPOL[] = {"BI", "UNI"};
@@ -84,11 +84,11 @@ static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN",
                                      "L.PIT", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "DEPTH", "VEL", "TIME",
                                      /* SIMPLE: every other knob that moves smoothly (mod.c MDX), page by page */
                                      "ATK", "DEC", "SUS", "REL", "E.FLT", "E.PIT", "E.SHP", "E.R2", "L.FLT", "L.SHP", "L.AMP",
-                                     "DTIME", "DFDBK", "DTONE", "RTIME", "RDAMP", "GRIT", "RES", "F.AMT", "F.ATK",
+                                     "DTIME", "DFDBK", "DTONE", "R.CLK", "R.FBK", "R.FLT", "RES", "F.AMT", "F.ATK",
                                      "F.DEC", "F.SUS", "F.REL", "C.MIX", "CTUNE", "CFDBK", "CDAMP", "DJ",
                                      "LEVEL", "CRUSH", "GATE",   /* (5 letters fit) (ANALOG's LEVEL and CRUSH, SAMPLER's GATE) */
                                      "TYPE", "WAVE", "PHASE", "L.FAD", "SYNC", "L.TRG", "POL", "VOL",   /* (they step) */
-                                     "C.ATK", "C.DEC", "D.ATK", "D.DEC", "FB", "DTUN"};   /* (FM SYN's) */
+                                     "C.ATK", "C.DEC", "D.ATK", "D.DEC", "FB", "DTUN", "SMEAR"};   /* (FM SYN's) */
 static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL", "GRAIN", "PHYS",
                                              "DRUM", "NOISE", "FM6",
 };
@@ -240,9 +240,9 @@ static const param_desc_t GP[G_COUNT] = {
     [G_DTIME] = PD("TIME", F_PCT, 0, 127, 80),                 /* free running: 20 ms .. 1.45 s (fx.c delay_q8) */
     [G_DFDBK] = PD("FDBK", F_PCT, 0, 120, 60),
     [G_DCOLOR] = PD("TONE", F_PCT, 0, 127, 64),            /* SIMPLE: 64 flat, below a low-pass, above a high-pass */
-    [G_DMIX] = PD("MIX", F_PCT, 0, 127, 90),
-    [G_RSIZE] = PD("TIME", F_PCT, 0, 127, 90),
-    [G_RDAMP] = PD("DAMP", F_PCT, 0, 127, 60),
+    [G_DMIX] = PD("SMEAR", F_INT, 0, 127, 40),             /* the reverb's (rev_swarm.c): was the delay's level, no knob, 90 in old kits */
+    [G_RSIZE] = PD("CLOCK", F_INT, 0, 127, 70),
+    [G_RDAMP] = PD("FDBK", F_INT, 0, 127, 70),
     [G_CRATE] = PD("TUNE", F_PCT, 0, 127, 40),              /* SIMPLE: the master COMB's tuning (mfx.c) */
     [G_CDEPTH] = PD("FDBK", F_PCT, 0, 127, 60),            /* .. its feedback */
     /* G_MIDI, G_SYNC, G_INFO: the old SYSTEM page's (gone in 1.2), on no page: MIDI's value was never read (its card
@@ -263,7 +263,7 @@ static const param_desc_t GP[G_COUNT] = {
     [G_F3RATE] = PE("RATE", N_FXRATE, 4),
     [G_F3DEST] = PE("DEST", N_FXDST, 0),
     /* the reverb's model on the REVERB page: the id of the old GM drum channel (G_DRCH, inert since 1.0) */
-    [G_RTYPE] = PD("GRIT", F_PCT, 0, 127, 0),   /* SIMPLE: one reverb (fx.c rev_quad); this is its GRIT, clean at 0 */
+    [G_RTYPE] = PD("FILT", F_INT, -64, 63, 0),   /* the reverb's filter (rev_swarm.c): 0 open, an old kit's GRIT 0 too */
     [G_F3AMT] = PD("AMT", F_BIPCT, -64, 63, 0),
     [G_AMP] = PD("AMP", F_PCT, 0, 127, 127),               /* SIMPLE: the whole mix's level, 127 as it is (fx.c amp_block) */
     [G_PAN] = PD("PAN", F_BIPCT, -64, 63, 0),               /* SIMPLE: the whole mix's pan (fx.c amp_block) */
@@ -341,7 +341,7 @@ static const uint8_t DTIME_ORDER[13] = {9, 8, 7, 6, 12, 0, 10, 1, 11, 4, 2, 5, 3
  * FILTER, FILTER ENV, ENV, ENV DEST, LFO, LFO DEST, DELAY, VERB, COMB, DJ), then PITCH and AMP. Left out: PAN SHP
  * DEPTH VEL TIME, E8 (MACH) and DIST CHO (a sound saved with one keeps it). The stored values (mod.c MD_*) stay */
 static const uint8_t MDST_ORDER[] = {0, 12, 13, 14, 15, 16, 17, 18, 62, 63, 64, 65, 66, 67, 51, 52, 53, 6, 2, 40, 41, 42, 43, 44, 45, 23, 24, 25,
-                                     26, 61, 5, 10, 8, 34, 35, 36, 9, 37, 38, 39, 46, 47, 48,
+                                     26, 61, 5, 10, 8, 34, 35, 36, 9, 37, 38, 39, 68, 46, 47, 48,
                                      49, 50, 1, 4};   /* (the old ENV DEST / LFO DEST depths 27..33 and VIB: off their pages) */
 static int32_t mdst_rank(int32_t v)               /* v's place in MDST_ORDER (one left out: OFF's) */
 {
@@ -566,7 +566,7 @@ static const page_t PAGES[] = {
     {"SENDS", FAM_FX, SC_TRACK, GR_NONE, {P_DLY, P_REV, 0xFF, 0xFF}},   /* the track's sends (the effects: the FX track's) */
     /* the FX track's (black key 7 / ALGO past 6): the delay, the reverb, three LFOs on the FILTER ENV LFO buttons */
     {"DELAY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, 0xFF}, 1},
-    {"VERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RSIZE, G_RDAMP, G_RTYPE, 0xFF}, 1},
+    {"VERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RSIZE, G_RDAMP, G_RTYPE, G_DMIX}, 1},
     {"LFO 1", FAM_FLT, SC_GLOBAL, GR_NONE, {G_F1RATE, G_F1WAVE, G_F1DEST, G_F1AMT}, 1},   /* (the buttons left to right) */
     {"LFO 2", FAM_ENV, SC_GLOBAL, GR_NONE, {G_F2RATE, G_F2WAVE, G_F2DEST, G_F2AMT}, 1},
     {"LFO 3", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F3RATE, G_F3WAVE, G_F3DEST, G_F3AMT}, 1},

@@ -1473,7 +1473,7 @@ static void fxl_turn(uint32_t k, int32_t s, uint64_t held)
             continue;
         v = (fxl.lk[i] >> j) & 1u ? fxl.v[i][j] : song.g[MOTION_G[j]];
         fxl.v[i][j] = (int8_t)param_turn(d, v, s);
-        fxl.lk[i] |= (uint16_t)(1u << j);
+        fxl.lk[i] |= 1u << j;
         fxl.trig |= (uint64_t)1 << i;
     }
 }
