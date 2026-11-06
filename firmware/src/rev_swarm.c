@@ -20,7 +20,6 @@ enum { SW_PRE_N = 5, SW_LOOP_N = 6, SW_OUT_N = 2, SW_NAP = SW_PRE_N + 2 * SW_LOO
 /* the allpasses: pre, the left loop, the right loop, the left out, the right out */
 static const uint16_t SW_APL[SW_NAP] = {17, 29, 43, 67, 101, 61, 113, 211, 331, 449, 577, 71, 127, 197, 347, 431, 557, 89, 131, 97, 127};
 #define SW_APSUM (17 + 29 + 43 + 67 + 101 + 61 + 113 + 211 + 331 + 449 + 577 + 71 + 127 + 197 + 347 + 431 + 557 + 89 + 131 + 97 + 127)
-static const int32_t SW_DLOOP[2] = {1742 << 8, 1730 << 8}, SW_DOUT[2] = {220 << 8, 224 << 8};
 #define SW_DPRE (257 << 8)
 static const int8_t SW_JIT[2][4] = {{37, -53, 71, -29}, {-41, 61, -31, 47}};   /* how far SMEAR's top moves each tap, ticks */
 #define SW_SKEW 1966                                     /* the right loop this much shorter at SMEAR's top, Q15 */
@@ -34,8 +33,10 @@ static const int8_t SW_JIT[2][4] = {{37, -53, 71, -29}, {-41, 61, -31, 47}};   /
 
 static int16_t sw_mem[2 * SW_LINE + SW_APSUM] __attribute__((section(".pool")));
 static struct {
-    int32_t w, api[SW_NAP];
-    int16_t *ap[SW_NAP], *line[2];
+    int32_t w;
+    struct { int16_t *p, *start, *end; } ap[SW_NAP];
+    int16_t *line[2];
+    int32_t jit[2][4];                                   /* (SW_JIT, here: the tick reads no flash) */
     int32_t ph, inc;                                     /* the tick's phase and step per sample, Q24 */
     int32_t oct;                                         /* the clock, Q16 octaves: -2.5 .. 0 */
     int32_t pq, smq, wq, pt, smt, wt;                    /* with weight, per tick: the spacing Q16 ticks, smear Q27, the allpasses' way in Q27 */
@@ -47,12 +48,20 @@ static struct {
     int32_t tick8, ready;
 } sw __attribute__((section(".pool")));
 
-static inline int32_t swq15(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 15); }
-static inline int32_t swq24(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 24); }
+/* The tick and the sample loop run from RAM (SW_RAM): a loop this size, from flash, costs its own cache misses and pushes the voices'
+ * code out of the cache as well. RAM code may make no calls (tools/build.py), so all of it is inlined */
+#ifdef FELUCCA_WEB
+#define SW_RAM
+#else
+#define SW_RAM __attribute__((section(".ram_text"), noinline, used))
+#endif
+#define SW_INL static inline __attribute__((always_inline))
+SW_INL int32_t swq15(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 15); }
+SW_INL int32_t swq24(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 24); }
 
 /* a state-variable filter's step: x in Q19, states in Q25 (a low cut's small coefficients need the bits, or the state sticks on a
  * small value that goes on circling for ever). Sets the band and the low pass, Q19 */
-static inline void sw_svf_run(int32_t *st, const int32_t *a, int32_t x, int32_t *band, int32_t *low)
+SW_INL void sw_svf_run(int32_t *st, const int32_t *a, int32_t x, int32_t *band, int32_t *low)
 {
     int32_t s0 = st[0], s1 = st[1], v3 = (x << 6) - s1;
     int32_t p = swq24(s0, a[1]), v1 = swq24(s0, a[0]) + swq24(v3, a[1]), v2 = s1 + p + swq24(v3, a[2]);
@@ -61,47 +70,58 @@ static inline void sw_svf_run(int32_t *st, const int32_t *a, int32_t x, int32_t 
     *band = (v1 + 32) >> 6;
     *low = (v2 + 32) >> 6;
 }
-static int32_t sw_soft_top(int32_t x)                    /* above .6: a soft limit below 1 */
+SW_INL int32_t sw_soft(int32_t x)                        /* straight up to .6, then a soft limit below 1 */
 {
-    int32_t a = x < 0 ? -x : x, u = (int32_t)(((int64_t)(a - 314573) * 5) >> 2), i = u >> 15, y;   /* (a - .6) / .4, Q19; 1/16 steps */
+    int32_t a, u, i, y;
+    if (x <= 314573 && x >= -314573)
+        return x;
+    a = x < 0 ? -x : x;
+    u = (int32_t)(((int64_t)(a - 314573) * 5) >> 2);     /* (a - .6) / .4, Q19; 1/16 steps */
+    i = u >> 15;
     if (i >= 64)
         y = SW_ONE - 512;
     else {
-        int32_t t0 = SW_TANH[i], t1 = SW_TANH[i + 1], t = t0 + (((t1 - t0) * (u & 32767)) >> 15);
-        y = 314573 + ((t * 819) >> 7);                   /* .4 x tanh, Q15 -> Q19 */
+        int32_t t0 = SW_TANH[i], t1 = SW_TANH[i + 1], tv = t0 + (((t1 - t0) * (u & 32767)) >> 15);
+        y = 314573 + ((tv * 819) >> 7);                  /* .4 x tanh, Q15 -> Q19 */
     }
     return x < 0 ? -y : y;
 }
-static inline int32_t sw_soft(int32_t x) { return x > 314573 || x < -314573 ? sw_soft_top(x) : x; }
 
-static inline int32_t sw_ap(uint32_t k, int32_t x, int32_t g)   /* the memory: to the nearest, or tails get eaten (many rounds a trip);
-                                                                  * toward 0 when very quiet, or a faint tone circles for ever */
+SW_INL int32_t sw_ap(uint32_t k, int32_t x, int32_t g, int32_t near)   /* the memory: to the nearest, or tails get eaten (many rounds a
+                                                                         * trip); toward 0 when very quiet, or a faint tone circles for ever */
 {
-    int16_t *b = sw.ap[k];
-    int32_t i = sw.api[k], d = (int32_t)b[i] << 4, v = x - swq15(d, g), y = d + swq15(v, g), n = sw_soft(v);
-    b[i] = (int16_t)(!sw.near && n < (48 << 4) && n > -(48 << 4) ? n / 16 : (n + 8) >> 4);
-    if (++i >= SW_APL[k])
-        i = 0;
-    sw.api[k] = i;
+    int16_t *q = sw.ap[k].p;
+    int32_t d = (int32_t)*q << 4, v = x - swq15(d, g), y = d + swq15(v, g), n = sw_soft(v);
+    *q = (int16_t)(!near && n < (48 << 4) && n > -(48 << 4) ? n / 16 : (n + 8) >> 4);
+    if (++q >= sw.ap[k].end)
+        q = sw.ap[k].start;
+    sw.ap[k].p = q;
     return y;
 }
-static inline int32_t sw_read(const int16_t *b, int32_t back)   /* `back` (Q8 ticks) before the next write, between samples too */
+SW_INL int32_t sw_read(const int16_t *b, int32_t back, int32_t w)   /* `back` (Q8 ticks) before the next write, between samples too */
 {
     int32_t di, fr, i0, i1, a;
-    back = back < 256 ? 256 : back > (SW_LINE - 2) << 8 ? (SW_LINE - 2) << 8 : back;
+    back = back < 256 ? 256 : back;
     di = back >> 8;
     fr = back & 255;
-    i0 = sw.w - di;
+    i0 = w - di;
     if (i0 < 0)
         i0 += SW_LINE;
     i1 = i0 ? i0 - 1 : SW_LINE - 1;
     a = b[i0];
     return (a << 4) + (((b[i1] - a) * fr) >> 4);
 }
+SW_INL int32_t sw_sine(uint32_t ph)
+{
+    uint32_t i = ph >> 22;
+    int32_t a = SINE[i], b = SINE[(i + 1u) & 1023u];
+    return a + (((b - a) * (int32_t)((ph >> 7) & 0x7FFFu)) >> 15);
+}
 
-static void sw_tick(int32_t x)
+SW_INL void sw_tick(int32_t x)
 {
     int32_t c, k, P, off, sm, w, m, dry, out[2], loop[2];
+    const int32_t near = sw.near, wr = sw.w;
     sw.pq += (sw.pt - sw.pq) >> 12;                      /* with weight: the taps slide closer, and bend as they go */
     sw.smq += (sw.smt - sw.smq) >> 12;
     sw.wq += (sw.wt - sw.wq) >> 12;
@@ -112,37 +132,36 @@ static void sw_tick(int32_t x)
     dry = swq15(x >> 1, sw.ins);                         /* room above, in the memory */
     m = dry;
     for (k = 0; k < SW_PRE_N; k++)
-        m = sw_ap((uint32_t)k, m, sw.g1);
+        m = sw_ap((uint32_t)k, m, sw.g1, near);
     m = dry + swq15(m - dry, w);
     if (!(sw.tick8++ & 7)) {                             /* the loops wander, more at the top: less metallic */
         int32_t wand = swq15(sm, 32768 + 7 * sm) >> 7;   /* Q8 ticks */
         sw.wob1 += 1153000u;                             /* ~.37 Hz at the top clock */
         sw.wob2 += 1511000u;
-        sw.dr[0] = (osc_sine(sw.wob1) * wand) >> 15;
-        sw.dr[1] = (osc_sine(sw.wob2 + 0x40000000u) * wand) >> 15;
+        sw.dr[0] = (sw_sine(sw.wob1) * wand) >> 15;
+        sw.dr[1] = (sw_sine(sw.wob2 + 0x40000000u) * wand) >> 15;
     }
     for (c = 0; c < 2; c++) {
         const int16_t *line = sw.line[c];
-        const int8_t *jit = SW_JIT[c];
-        int32_t t0 = P - swq15(SW_DPRE + SW_DOUT[c], w) + (c ? off : -off);
-        int32_t sum = sw_read(line, t0 + ((jit[0] * sm) >> 7));
+        const int32_t *jit = sw.jit[c];
+        int32_t t0 = P - swq15(SW_DPRE + (c ? 224 << 8 : 220 << 8), w) + (c ? off : -off);
+        int32_t sum = sw_read(line, t0 + ((jit[0] * sm) >> 7), wr);
         int32_t o1, len, y, yd, z, v1, v2;
-        int32_t *st = sw.ms[c];
         for (k = 1; k < 4; k++)
-            sum += swq15(sw_read(line, t0 + k * P + ((jit[k] * sm) >> 7)), sw.a[k - 1]);
-        o1 = sw_ap((uint32_t)(SW_PRE_N + 2 * SW_LOOP_N + 2 * c + 1), sw_ap((uint32_t)(SW_PRE_N + 2 * SW_LOOP_N + 2 * c), sum, sw.g3), sw.g3);
+            sum += swq15(sw_read(line, t0 + k * P + ((jit[k] * sm) >> 7), wr), sw.a[k - 1]);
+        o1 = sw_ap((uint32_t)(SW_PRE_N + 2 * SW_LOOP_N + 2 * c), sum, sw.g3, near);
+        o1 = sw_ap((uint32_t)(SW_PRE_N + 2 * SW_LOOP_N + 2 * c + 1), o1, sw.g3, near);
         out[c] = sum + swq15(o1 - sum, w);
         /* what comes back: the end of the line, through the smear; the allpasses' own delay is taken off, so the grid stays exact */
         len = 4 * P;
         if (c)
             len -= swq15(len, swq15(SW_SKEW, sm));
-        y = sw_read(line, len - SW_DLOOP[c] - 512 + sw.dr[c]);
+        y = sw_read(line, len - (c ? 1730 << 8 : 1742 << 8) - 512 + sw.dr[c], wr);
         for (k = 0; k < SW_LOOP_N; k++)
-            y = sw_ap((uint32_t)(SW_PRE_N + c * SW_LOOP_N + k), y, sw.g2);
-        yd = sw_read(line, len - 512 + sw.dr[c]);        /* (the short way round) */
+            y = sw_ap((uint32_t)(SW_PRE_N + c * SW_LOOP_N + k), y, sw.g2, near);
+        yd = sw_read(line, len - 512 + sw.dr[c], wr);    /* (the short way round) */
         y = yd + swq15(y - yd, w);
-        /* the mid cut: a shallow bell */
-        sw_svf_run(st, sw.ma, y, &v1, &v2);
+        sw_svf_run(sw.ms[c], sw.ma, y, &v1, &v2);        /* the mid cut: a shallow bell */
         z = y + swq15(swq15(v1, SW_SQ2), sw.midc);
         sw.lp[c] += swq15(z - sw.lp[c], sw.damp);        /* the high cut */
         sw.hp[c] += (int32_t)(((int64_t)(sw.lp[c] - (sw.hp[c] >> 8)) * sw.hpk) >> 7);   /* the low cut (Q27: slow, it needs the bits, or it sticks and circles) */
@@ -160,14 +179,43 @@ static void sw_tick(int32_t x)
                 q += swq15(f - q, sw.fmix);
             }
             n = sw_soft(q);
-            sw.line[c][sw.w] = (int16_t)(sw.near ? (n + 8) >> 4 : n / 16);   /* toward 0: tails die; at a hold, the nearest: it stays */
+            sw.line[c][wr] = (int16_t)(near ? (n + 8) >> 4 : n / 16);   /* toward 0: tails die; at a hold, the nearest: it stays */
         }
     }
-    if (++sw.w >= SW_LINE)
-        sw.w = 0;
+    sw.w = wr + 1 >= SW_LINE ? 0 : wr + 1;
     for (c = 0; c < 2; c++) {
         sw.yp[c] = sw.y[c];
         sw.y[c] = out[c];
+    }
+}
+
+/* the send bus in; adds the mono wet to out, its stereo difference to rev_side (fx.c) */
+static SW_RAM void sw_run(const int32_t *rev_in, int32_t *out, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t x = rev_in[i], j, c, pv, o[2], v1;
+        const int32_t *h = sw.hf;
+        int32_t *s = sw.fi;
+        x = (x < -262143 ? -262143 : x > 262143 ? 262143 : x) << SW_IN_SHIFT;
+        for (j = 0; j < 2; j++, h += 3, s += 2)          /* 4 poles, before the clock's rate */
+            sw_svf_run(s, h, x, &v1, &x);
+        sw.ph += sw.inc;
+        if (sw.ph >= 1 << 24) {
+            sw.ph -= 1 << 24;
+            sw_tick(x);
+        }
+        pv = sw.ph >> 16;
+        for (c = 0; c < 2; c++) {                        /* back to 44.1 kHz, between the ticks; 4 poles again */
+            int32_t a = sw.yp[c] + (((sw.y[c] - sw.yp[c]) * pv) >> 8);
+            h = sw.hf;
+            s = sw.fo[c];
+            for (j = 0; j < 2; j++, h += 3, s += 2)
+                sw_svf_run(s, h, a, &v1, &a);
+            o[c] = (int32_t)((((int64_t)a * (sw.gq >> 5)) + 16384) >> 15);
+        }
+        out[i] += (o[0] + o[1]) >> 1;
+        rev_side[i] = (o[0] - o[1]) >> 1;
     }
 }
 
@@ -249,8 +297,13 @@ static void sw_block(void)
         int16_t *p = sw_mem;
         for (i = 0; i < 2; i++, p += SW_LINE)
             sw.line[i] = p;
-        for (i = 0; i < SW_NAP; p += SW_APL[i], i++)
-            sw.ap[i] = p;
+        for (i = 0; i < SW_NAP; p += SW_APL[i], i++) {
+            sw.ap[i].p = sw.ap[i].start = p;
+            sw.ap[i].end = p + SW_APL[i];
+        }
+        for (i = 0; i < 2; i++)
+            for (x = 0; x < 4; x++)
+                sw.jit[i][x] = SW_JIT[i][x];
         sw.oct = octT;
         sw.pq = sw.pt;
         sw.smq = sw.smt;
@@ -345,35 +398,11 @@ static void sw_block(void)
     }
 }
 
-/* the send bus in; adds the mono wet to out, its stereo difference to rev_side (fx.c, like the reverbs before it) */
 static __attribute__((noinline)) void rev_swarm(const int32_t *rev_in, int32_t *out, uint32_t n)
 {
-    uint32_t i;
+    void (*volatile run)(const int32_t *, int32_t *, uint32_t) = sw_run;   /* (RAM's too far from the flash for a direct call) */
     sw_block();
-    for (i = 0; i < n; i++) {
-        int32_t x = clamp(rev_in[i], -262143, 262143) << SW_IN_SHIFT, j, c, pv, o[2];
-        const int32_t *h = sw.hf;
-        int32_t *s = sw.fi;
-        int32_t v1;
-        for (j = 0; j < 2; j++, h += 3, s += 2)          /* 4 poles, before the clock's rate */
-            sw_svf_run(s, h, x, &v1, &x);
-        sw.ph += sw.inc;
-        if (sw.ph >= 1 << 24) {
-            sw.ph -= 1 << 24;
-            sw_tick(x);
-        }
-        pv = sw.ph >> 16;
-        for (c = 0; c < 2; c++) {                        /* back to 44.1 kHz, between the ticks; 4 poles again */
-            int32_t a = sw.yp[c] + (((sw.y[c] - sw.yp[c]) * pv) >> 8);
-            h = sw.hf;
-            s = sw.fo[c];
-            for (j = 0; j < 2; j++, h += 3, s += 2)
-                sw_svf_run(s, h, a, &v1, &a);
-            o[c] = (int32_t)((((int64_t)a * (sw.gq >> 5)) + 16384) >> 15);
-        }
-        out[i] += (o[0] + o[1]) >> 1;
-        rev_side[i] = (o[0] - o[1]) >> 1;
-    }
+    run(rev_in, out, n);
     hl.side = 1;
 }
 static void rev_swarm_clear(void)
