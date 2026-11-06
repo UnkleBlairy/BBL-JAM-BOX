@@ -14,7 +14,7 @@ Who has what. `CHANGELOG.md` is the friendly version for users; this is the behi
 ## Who has what now
 
 - **Members:** 0.6 beta
-- **Public:** 0.6.1 beta from 2026-11-06, once Blair pushes it (0.2 beta until then)
+- **Public:** 0.6.1 beta, out 2026-11-06
 
 ## The releases
 
