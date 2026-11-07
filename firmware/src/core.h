@@ -116,6 +116,10 @@ enum {                          /* global parameters */
     G_F3AMT, G_AMP,             /* (were G_DRLVL G_DRREV, the GM drum part's, inert) */
     G_F1WAVE, G_F2WAVE, G_F3WAVE,
     G_PAN,                          /* SIMPLE: the whole mix's pan (the AMP page; fx.c amp_block) */   /* SIMPLE: the FX LFOs' WAVEs (new: a kit holds them in its rsv byte, gb_store.c) */
+    /* SIMPLE, ALL (the FX track's flip side): an offset on every track's knob (mod.c all_block). Not in a kit */
+    G_A_PIT, G_A_TYP, G_A_FM, G_A_DRV, G_A_CRS, G_A_ATK, G_A_DEC, G_A_CUT, G_A_RES, G_A_FTP, G_A_AMT, G_A_FAT, G_A_FDC,
+    G_A_DLY, G_A_REV,
+    G_A_OUT,                        /* the tracks left out (bit n: track n) */
     G_COUNT
 };
 

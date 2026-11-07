@@ -286,8 +286,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   at once (ui.c fxl_refresh). Tracks' FX button = SENDS (DLY, REV); FX double-tapped (350 ms) on a track = the FX track's DELAY (ui_input.c page_tap), back on a track = SENDS again. Storage: the old unused
   globals (G_SLOT.. G_DRREV -> G_F1RATE.. G_AMP) + G_F1WAVE..G_F3WAVE; kits keep the LFOs (WAVEs in rsv),
   not AMP; the last jam keeps all. FX lane locks: AMP and the 3 AMTs too (MOTION_G).
-- Next: the ALL track (ALGO past FX): relative moves on every track first (maybe snap later), with a way to
-  leave tracks out.
+- ALL (the FX track's flip side, Blair confirmed on the FM-1 2026-11-07; ui.c all_set, mod.c all_block, G_A_*): on the FX track tap OCT+ = ALL (white pages, black writing, pill "ALL"; gb_draw inverts the picture), OCT+ again or black key 7 = back. Each knob adds the same offset on top of every track (64 = the whole range, PITCH in semitones), so tracks keep their differences; laid on per block like the LFO slots, so saves never see it. Pages (same buttons): OSC PITCH TYPE FM DRIVE / CRUSH, ENV ATK DEC, FILTER CUT RES TYPE AMT / F ENV ATK DEC, FX DLY REV. What each means by machine: mod.c ALL_MAP. Black keys 1-6 (KEY and SEQ mode) = a track in or out (lit = follows; left out = black square). Locks: the FX lane only (fxa, lk's bits from MOTION_NG: motion records are full at 128); FX LFO DESTs A.xxx; macros and OCT+ temp changes work. Last jam keeps it (own section, last), kits don't, CLEAR ALL resets it.
 - Parameter ids (core.h P_*) never move: saved sounds map by count. New
   parameters go just before P_E0.
 - Machines (engines.c MACHINES): each is an engine + that engine's machine

@@ -617,8 +617,8 @@ static uint32_t jam_make(uint8_t *out)                  /* the stream: its lengt
     jam_w8(&w, song.sel);
     jam_w8(&w, pm_rel);
     jam_w8(&w, pm_fade);
-    jam_w8(&w, G_COUNT);
-    jam_w(&w, song.g, sizeof song.g);
+    jam_w8(&w, G_A_PIT);                                 /* (ALL's: a section of their own, last) */
+    jam_w(&w, song.g, G_A_PIT * sizeof song.g[0]);
     jam_w16(&w, sizeof pm_mac);
     jam_w(&w, pm_mac, sizeof pm_mac);
     jam_w16(&w, sizeof fxl);
@@ -671,6 +671,18 @@ static uint32_t jam_make(uint8_t *out)                  /* the stream: its lengt
             if (slide[k / NSTEP][k % NSTEP].to) {
                 jam_w16(&w, k);
                 jam_w(&w, &slide[k / NSTEP][k % NSTEP], sizeof(slide_t));
+            }
+    }
+    if (!w.bad) {                                        /* ALL (older jams end before it): the knobs, what's out, the lane's locks */
+        jam_w16(&w, NALL + 1u);
+        jam_w(&w, &song.g[G_A_PIT], (NALL + 1u) * sizeof song.g[0]);
+        for (k = n = 0; k < FXN; k++)
+            n += (fxl.lk[k] >> MOTION_NG) != 0u;
+        jam_w8(&w, n);
+        for (k = 0; k < FXN; k++)
+            if ((fxl.lk[k] >> MOTION_NG) != 0u) {
+                jam_w8(&w, k);
+                jam_w(&w, fxa[k], sizeof fxa[k]);
             }
     }
     return w.n;
@@ -826,6 +838,23 @@ static int jam_apply(uint8_t *in, uint32_t len)
             uint32_t at = jam_r16(&r);
             if (jam_r(&r, &sd, sizeof sd) && at < NTRK * NSTEP && sd.to > at % NSTEP + 1u && sd.to <= NSTEP)
                 slide[at / NSTEP][at % NSTEP] = sd;
+        }
+    }
+    memset(&song.g[G_A_PIT], 0, (NALL + 1u) * sizeof song.g[0]);
+    memset(fxa, 0, sizeof fxa);
+    if (!r.bad && r.n + 2u <= r.cap) {                   /* ALL */
+        sz = jam_r16(&r);
+        if (sz == NALL + 1u) {
+            jam_r(&r, &song.g[G_A_PIT], sz * sizeof song.g[0]);
+            for (i = 0; i < NALL + 1u; i++)
+                song.g[G_A_PIT + i] = (int16_t)clamp(song.g[G_A_PIT + i], GP[G_A_PIT + i].min, GP[G_A_PIT + i].max);
+            n = jam_r8(&r);
+            for (i = 0; i < n && !r.bad; i++) {
+                uint32_t at = jam_r8(&r);
+                int8_t ov[NALL];
+                if (jam_r(&r, ov, sizeof ov) && at < FXN)
+                    memcpy(fxa[at], ov, sizeof ov);
+            }
         }
     }
     for (k = 0; k < NTRK; k++) {                         /* (the first try's SKIP ACCENT SCALE ROOT: gone) */

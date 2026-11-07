@@ -25,6 +25,7 @@ typedef struct {
     uint8_t alt[4];
     int16_t dj, cmix, ctune;                 /* PERF: the master DJ filter and comb */
     uint8_t fill[8], rel, bpm_alt;           /* PERF: each held macro's tile filled 0..26 rows; the release fade; the tempo is held by a macro */                           /* a macro holds this value: its dial is drawn inverted */
+    uint8_t all, aout;                       /* the FX track's ALL side; the tracks left out of it */
     uint8_t kmode, pk, fx, cross;            /* the keys: 1 SEQ 2 PARAM 3 KEY 4 KIT 5 ACID; PARAM's knob + 1 (0: the keys play); the FX
                                               * track; a track's page on the FX track: a big X */
     uint8_t spg, snp;                        /* SEQ: the page of steps shown (0..3), the pages (LEN up to 64) */
@@ -339,12 +340,14 @@ static void gb_fill(gb_view_t *v)
     if (par_on() && par_id != 0xFFu)
         str_cpy(v->pname, (par_id < P_COUNT ? track_desc(TSEL, par_id) : motion_desc(TSEL, par_id))->label, sizeof v->pname);
     v->fx = fxl_sel;
+    v->all = all_sel;
+    v->aout = (uint8_t)(all_sel ? song.g[G_A_OUT] : 0);
     for (k = 0; k < NTRK; k++)
         v->tm[k] = (uint8_t)gb_mach(k);
     v->mach = v->tm[song.sel % NTRK];
     v->picon = v->fx ? IC_NONE : MACHINES[v->mach % NMACH].icon;
     v->an = (uint8_t)(!v->fx && MACHINES[v->mach % NMACH].engine == ENGI_ANALOG);
-    v->icon = (uint8_t)gb_page_icon(pg, v->mach);
+    v->icon = (uint8_t)(all_sel ? IC_NONE : gb_page_icon(pg, v->mach));
     for (k = 0; k < NTRK; k++) {                  /* the track squares: a hit (~90 ms), a mute */
         uint32_t h = trk_hit_ms[k];
         if (h && fm1_ms - h < 90u)
@@ -598,12 +601,12 @@ static void gb_fill(gb_view_t *v)
         cur = *vp;
         v->alt[k] = (uint8_t)(pm_altered(TSEL, vp) != 0);
         if (lk && v->fx) {                            /* the FX lane's step held: its lock of a master knob (inverted) */
-            uint32_t g = vp >= song.g && vp < song.g + G_COUNT ? motion_gid((uint32_t)(vp - song.g)) : 0xFFu, st = 0;
+            uint32_t g = vp >= song.g && vp < song.g + G_COUNT ? fxl_j((uint32_t)(vp - song.g)) : 0xFFu, st = 0;
             while (!((lk >> st) & 1u))
                 st++;
             v->alt[k] = 0;
-            if (g != 0xFFu && ((fxl.lk[st] >> (g - P_COUNT)) & 1u)) {
-                cur = fxl.v[st][g - P_COUNT];
+            if (g != 0xFFu && ((fxl.lk[st] >> g) & 1u)) {
+                cur = *fxl_vp(st, g);
                 v->alt[k] = 1;
             }
         } else if (lk && ((vp >= TSEL->p && vp < TSEL->p + P_COUNT) ||
@@ -739,6 +742,7 @@ static void gb_header(const gb_view_t *v, const char *title, uint16_t bgc)
         int32_t rw = text_w(&AF_M, "REC") + 12, rx = 232 - bw - 6 - rw;
         cv_rrect(rx - 1, 9, rw + 2, 24, 7, GB_W, bgc);
         uint16_t rc = (uint16_t)((8u + 23u * (v->rec - 1u) / 15u) << 11);   /* dark red .. red */
+        rc = v->all ? (uint16_t)~rc : rc;                         /* (ALL inverts the picture: still red) */
         cv_rrect(rx, 10, rw, 22, 6, rc, GB_W);
         cv_text_on(rx + 6, 13, &AF_M, "REC", GB_W, rc);
         bw += rw + 6;
@@ -982,7 +986,7 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
         cv_rect(8 + v->wa, y0 - 2, 3, 1, c);
         cv_rect(8 + v->wb - 2, y0 - 2, 3, 1, c);
     }
-    const char *nm = v->fx ? "FX" : MACHINES[v->mach % NMACH].pill;
+    const char *nm = v->all ? "ALL" : v->fx ? "FX" : MACHINES[v->mach % NMACH].pill;
     int32_t pw = (text_w(&AF_M, nm) + 17 + (v->picon ? 20 : 0)) & ~1;
     {                                                             /* what the keys are: left of the pill */
         static const char *const KM[6] = {"", "SEQ", "PARAM", "KEY", "LOCKS", "ACID"};
@@ -1088,7 +1092,7 @@ static void gb_ovr(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c, i
     if (!w || !h)
         return;
     if (direct)
-        lcd_fill(x, y, w, h, c);
+        lcd_fill(x, y, w, h, gb_v.all ? (uint16_t)~c : c);     /* (ALL: gb_draw inverts the picture, this is past it) */
     else
         cv_rect((int32_t)x, (int32_t)y, (int32_t)w, (int32_t)h, c);
 }
@@ -1113,6 +1117,8 @@ static void gb_overlay(const gb_view_t *v, uint16_t bgc, int direct)
     for (k = 0; !v->ban && k < NTRK; k++) {     /* (not under a banner) */
         uint32_t x = 62u + k * 20u, y = 214u, e = k == v->sel ? 3u : 1u, m = (v->tmute >> k) & 1u;
         uint16_t in = (v->thit >> k) & 1u ? GB_W : m ? 0u : gb_col[k];
+        if (v->all)                                /* (ALL: the real colours on the inverted picture; left out = black) */
+            in = (uint16_t)~((v->aout >> k) & 1u ? 0u : (v->thit >> k) & 1u ? GB_W : m ? GB_RGB(120, 120, 120) : gb_col[k]);
         gb_ovr(x, y, 16, 16, GB_W, direct);
         gb_ovr(x + e, y + e, 16 - 2u * e, 16 - 2u * e, in, direct);
         if (m)
@@ -1139,7 +1145,7 @@ static void gb_draw(void)
         gb_v.mask = 7u;
         sl_view(gb_v.title, 0u, gb_v.lab, gb_v.val, gb_v.ratio);
     }
-    c = gb_v.fx ? GB_RGB(120, 128, 140) : gb_col[gb_v.sel % NTRK];   /* (the FX lane: grey) */
+    c = gb_v.all ? GB_RGB(52, 52, 52) : gb_v.fx ? GB_RGB(120, 128, 140) : gb_col[gb_v.sel % NTRK];   /* (the FX lane: grey; ALL: light when inverted) */
     a = (const uint8_t *)&gb_v;
     b = (const uint8_t *)&gb_last;
     for (i = 0; i < sizeof gb_v && a[i] == b[i]; i++)
@@ -1188,6 +1194,11 @@ static void gb_draw(void)
             gb_banner(c, gb_v.bt[2u * gb_v.bpg], gb_v.bt[2u * gb_v.bpg + 1u]);
         gb_overlay(&gb_v, GB_K, 0);
         cv_oy = 0;
+        if (gb_v.all) {                           /* ALL: black on white, the whole picture */
+            uint32_t q;
+            for (q = 0; q < cv_w * cv_h; q++)
+                cv_px[q] = (uint16_t)~cv_px[q];
+        }
         cv_blit(0, s * GB_STRIP);
     }
     if (nstrip == 1u)                             /* (the header's strip only: the rest of the overlay may have moved) */

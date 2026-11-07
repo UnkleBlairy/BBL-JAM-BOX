@@ -692,6 +692,13 @@ static uint32_t key_leds(uint32_t *br)                 /* (*br: a layer's keys t
         kit_on() ? kit_leds() | (fm1_in.notes & ~kb_layer) :
         acid_kon() ? acid_leds(br) :
                  (fm1_in.notes & ~kb_layer) | play_leds() | step_leds() | (pm_page() ? pm_leds() : 0u);
+    if (FELUCCA_SIMPLE && all_sel && song.grid <= 1u) { /* ALL: the tracks that follow it lit */
+        uint32_t k;
+        c &= ~trk_keys(0);
+        for (k = 0; k < 27u; k++)
+            if (key_black(k) && key_place(k) < NTRK && !((song.g[G_A_OUT] >> key_place(k)) & 1))
+                c |= 1u << k;
+    }
     if (FELUCCA_SIMPLE && kb_octup && !gbsv_keys_on())  /* OCT+ held (the mutes): the tracks not muted lit */
         c = (c & ~trk_keys(0)) | trk_keys(1);
     return c;
@@ -1295,7 +1302,7 @@ static void par_poll(void)
 {
     uint32_t id = par_on() ? lock_pid(&PAGES[par_pg % NPAGES], par_k) : 0xFFu;
     kb_seqdn = (uint8_t)(par_on() && ((fm1_in.buttons >> panel.btn[B_SEQ]) & 1u));
-    if (id == P_E7)
+    if (id == P_E7 || id >= MOTION_N)                   /* (ALL's knobs: the FX lane's locks only) */
         id = 0xFFu;                                     /* (MACH: a machine wants its starting sound, machine_defaults) */
     if (id != 0xFFu) {
         const param_desc_t *d = id < P_COUNT ? track_desc(TSEL, id) : motion_desc(TSEL, id);
@@ -1338,7 +1345,7 @@ static int seq_knob(uint32_t k)
         return 0;
     layer_kill();
     id = !ui.home && lock_page_ok(ui.page) ? lock_pid(cur_page(), k) : 0xFFu;
-    if (id == 0xFFu || id == P_E7)                      /* (a knob PARAM can't take: the turn does nothing) */
+    if (id == 0xFFu || id == P_E7 || id >= MOTION_N)    /* (a knob PARAM can't take: the turn does nothing) */
         return 1;
     par_k = (uint8_t)k;
     par_pg = ui.page;
@@ -1465,6 +1472,12 @@ static void sgrid_keys(uint32_t pressed)
                 gpk.k = (uint8_t)k;                     /* (held: LEN snaps to its end, gbs_page_poll) */
                 gpk.t0 = fm1_ms | 1u;
                 ui.force = 1;
+                continue;
+            }
+            if (all_sel && p < NTRK && !kb_octup)       /* (ALL: the track in or out, seq.c) */
+                continue;
+            if (all_sel && p == NTRK && !kb_octup) {    /* black key 7: the FX track's own side */
+                all_set(0);
                 continue;
             }
             if (p <= NTRK && !kb_octup) {               /* (OCT+ held: the track keys are the mutes, seq.c) */
@@ -1614,14 +1627,14 @@ static void fxl_turn(uint32_t k, int32_t s, uint64_t held)
         return;
     }
     j = id - P_COUNT;
-    d = &GP[MOTION_G[j]];
+    d = &GP[fxl_g(j)];
     s = accel(EN_K1 + k, s, d->max - d->min);
     for (i = 0; i < FXN; i++) {
         int32_t v;
         if (!((held >> i) & 1u))
             continue;
-        v = (fxl.lk[i] >> j) & 1u ? fxl.v[i][j] : song.g[MOTION_G[j]];
-        fxl.v[i][j] = (int8_t)param_turn(d, v, s);
+        v = (fxl.lk[i] >> j) & 1u ? *fxl_vp(i, j) : song.g[fxl_g(j)];
+        *fxl_vp(i, j) = (int8_t)param_turn(d, v, s);
         fxl.lk[i] |= 1u << j;
         fxl.trig |= (uint64_t)1 << i;
     }
@@ -1671,7 +1684,7 @@ static int kit_turn(uint32_t k, int32_t s, uint32_t held)
     track_t *t = TSEL;
     uint32_t tk = song.sel, id = lock_page_ok(ui.page) ? lock_pid(cur_page(), k) : 0xFFu, p, i;
     const param_desc_t *d;
-    if (id == 0xFFu)
+    if (id == 0xFFu || id >= MOTION_N)
         return 0;
     d = id < P_COUNT ? track_desc(t, id) : motion_desc(t, id);
     s = accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min);
@@ -2151,7 +2164,10 @@ static int page_tap(uint32_t b)
     for (f = FAM_HOME + 1u; f < FAM_COUNT; f++)        /* (GLO SEQ SAVE ..: HOME is ui_input's, home_tap) */
         if (FAM_BTN[f] == b && b != B_HOME) {
             if (FELUCCA_SIMPLE && f != FAM_SAVE && !page_visible(page_first(f))) {   /* the other side's button: */
-                fxt_set(!fxl_sel);                      /* .. GLO on a track = the FX track's PERF, OSC / ARP there = a track's */
+                if (all_sel)                            /* (ALL: its own side first: LFO, GLO) */
+                    all_set(0);
+                if (!page_visible(page_first(f)))
+                    fxt_set(!fxl_sel);                  /* .. GLO on a track = the FX track's PERF, OSC / ARP there = a track's */
                 ui.fam_last[f] = 0;
                 ui.home = 1;                            /* (its first page, not "same button again") */
             }
@@ -2485,7 +2501,10 @@ static void ui_input(void)
         } else if (dn && ((fm1_in.buttons >> panel.btn[B_OCTDN]) & 1u)) {
             ou_used = 1;
         }
-        if (!dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS &&
+        if (FELUCCA_SIMPLE && fxl_sel && !dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS && !ui.confirm &&
+            !gbsv_keys_on())                            /* the FX track: OCT+ tapped = its ALL side */
+            all_set(!all_sel);
+        else if (!dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS &&
             !ui.confirm && !sgrid_on() && !par_on() && !acid_kon())
             song.octave += song.octave < 3 ? 1 : 0;
         else if (FELUCCA_SIMPLE && !dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS && !ui.confirm &&

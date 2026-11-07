@@ -374,7 +374,11 @@ static uint8_t cla_st;                                /* SIMPLE, ui_input.c cla_
  * a track's (its sound, its SEQ ..), on a track the FX track's (fxt: the effects, PERF) */
 static int fxt_x(const page_t *pg)                    /* (the SEQ page is both's: the FX lane's LEN) */
 {
-    return fxl_sel ? (pg->scope == SC_TRACK || pg->scope == SC_ENGINE) && pg->graph != GR_GBSEQ : pg->fxt != 0u;
+    if (!fxl_sel)
+        return pg->fxt != 0u;
+    if (pg->fxt)                                        /* (ALL's only on its side, the FX track's on theirs) */
+        return (pg->fxt == 2u) != (all_sel != 0u);
+    return (pg->scope == SC_TRACK || pg->scope == SC_ENGINE) && pg->graph != GR_GBSEQ;
 }
 static int page_visible(uint32_t i)
 {
@@ -446,6 +450,8 @@ static int transport_busy(void)
 static uint32_t lock_pid(const page_t *pg, uint32_t k)
 {
     uint32_t id = page_id_an(pg, pg->id[k & 3u]);
+    if (pg->fxt == 2u)                                  /* (ALL's: the FX lane's locks alone, past MOTION_N: fxl_turn) */
+        return id == 0xFFu ? 0xFFu : P_COUNT + fxl_j(id);
     if (FELUCCA_SIMPLE && alt_mode && alt_ids(pg))
         id = alt_ids(pg)[k & 3u];
     if (id == 0xFFu)
@@ -469,6 +475,8 @@ static uint32_t lock_id(uint32_t k)
 {
     uint32_t id = ui.plk_src && lock_page_ok(ui.plk_src - 1u) ? lock_pid(&PAGES[ui.plk_src - 1u], k)
                                                                : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+    if (id >= MOTION_N && id != 0xFFu)                  /* (ALL's: the FX lane's locks, ui_input.c fxl_turn) */
+        return id;
     return id < MOTION_N && motion_param(id) ? id : 0xFFu;
 }
 
@@ -1764,6 +1772,8 @@ static void fxt_set(uint32_t on)
     if (fxl_sel == (uint8_t)on)
         return;
     side_page[fxl_sel] = ui.page;
+    if (!on)
+        all_sel = 0;                                   /* (back to the FX track: its own side) */
     if (on && ui.sgrid == 4u)                          /* (ACID is a track's: the FX track's SEQ mode) */
         ui.sgrid = 1;
     fxl_sel = (uint8_t)on;
@@ -1773,6 +1783,27 @@ static void fxt_set(uint32_t on)
             i = side_page[on];
         if (!page_visible(i) || (PAGES[i].graph == GR_PERF && ui.sgrid == 1u))   /* (PERF would end SEQ mode) */
             i = page_first(on ? FAM_FX : FAM_EDIT);
+        ui.page = (uint8_t)i;
+        page_entered();
+    }
+    ui.force = 1;
+}
+/* SIMPLE: the FX track's ALL side on or off (OCT+ tapped there): the same button's page on the other side */
+static void all_set(uint32_t on)
+{
+    static uint8_t last[2];
+    if (!fxl_sel || all_sel == (uint8_t)on)
+        return;
+    last[all_sel] = ui.page;
+    if (on && ui.sgrid >= 2u)                          /* (ALL's black keys: KEY and SEQ mode only) */
+        ui.sgrid = 1;
+    all_sel = (uint8_t)on;
+    if (!ui.home && !page_visible(ui.page)) {
+        uint32_t i = page_first(PAGES[ui.page].fam);
+        if (!page_visible(i))
+            i = last[on];
+        if (!page_visible(i))
+            i = page_first(on ? FAM_EDIT : FAM_FX);
         ui.page = (uint8_t)i;
         page_entered();
     }

@@ -78,6 +78,7 @@ static uint32_t mod_param(uint32_t d)
     return d >= MD_X0 ? MDX[(d - MD_X0) % (MD_N - MD_X0)] : MD_ENGINE(d) ? P_E0 + d - MD_E1 : ID[d];
 }
 
+#define MOD_NK (NMSLOT + 16u)    /* (the slots, and ALL's knobs: mod_begin) */
 typedef struct {                 /* a part's, while mix_part renders it (one per part: two cores render at once, fx.c mix_block) */
     uint8_t on;                  /* a slot is active: track_render calls mod_voice */
     uint8_t amp;                 /* an AMP slot: the voice gain applies */
@@ -86,8 +87,8 @@ typedef struct {                 /* a part's, while mix_part renders it (one per
     int32_t ldep;                /* DEPTH: the track LFO's gain (Q15; 32767 = none, track_render leaves it alone) */
     uint8_t vsrc[NMSLOT], vdst[NMSLOT];
     int8_t vamt[NMSLOT];
-    uint8_t kid[NMSLOT];         /* per-block: the parameter, its stored value */
-    int16_t keep[NMSLOT];
+    uint8_t kid[MOD_NK];         /* per-block: the parameter, its stored value */
+    int16_t keep[MOD_NK];
 } modw_t;
 #if FELUCCA_CPU2
 static modw_t mod_w[NTRK];
@@ -180,10 +181,82 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
 
 /* before a part's block (fx.c mix_part): the per-track offsets, the per-block destinations into t->p.
  * 0 = no slot active (then nothing changed) */
+/* SIMPLE, ALL (the FX track's flip side; ui.c all_set): G_A_* add the same offset to every track's knob, so the tracks keep
+ * their own values and differences. Laid on and taken off as the slots are (mod_end): nothing saved sees them. A track
+ * in G_A_OUT is left alone. all_now: the values with the FX lane's locks and the FX LFOs on (they are laid over only after
+ * the tracks have played, mod_g_begin: so a block late). PITCH is in semitones (voice.c), the rest: 64 = the whole range */
+#define NALL (G_A_REV - G_A_PIT + 1u)
+static uint8_t all_sel;                                 /* the FX track is showing its ALL side (ui.c) */
+static int16_t all_now[NALL];
+static uint8_t all_any, all_out;                        /* an offset is on; the tracks left out */
+#define ALL_IN(t) (all_any && !((all_out >> ((uint32_t)((t) - trk) % NTRK)) & 1u))
+/* the knobs that differ by machine (MACHINES' order, as params.c OSC_KNOB): TYPE, FM (two on FM SYN), DRIVE, CRUSH */
+#define E(n) (P_E0 + (n))
+#define X 0xFFu
+#define A808 {X, X, X, E(6), P_LN1}
+#define AFMD(fm) {X, fm, X, E(5), E(6)}
+static const uint8_t ALL_MAP[][5] = {
+    A808, AFMD(E(3)), A808, AFMD(X), A808, A808, A808, A808, A808, AFMD(E(1)), A808, AFMD(E(1)), AFMD(E(2)),
+    {E(0), E(4), E(5), P_FM3_LEVEL, X},                 /* FMSYN: ALG, C.AMT + D.AMT, FB */
+    {E(0), X, X, P_LN0, X},                             /* MONO: WAVE, -, SAT */
+    {E(4), X, X, X, E(6)},                              /* SMPL: MODE, LOFI */
+};
+#undef A808
+#undef AFMD
+#undef E
+#undef X
+_Static_assert(sizeof ALL_MAP / sizeof ALL_MAP[0] == NMACH, "a row for each machine");
+static const param_desc_t *mod_pd(const track_t *t, uint32_t id)   /* a parameter's range (FM's by machine: its knobs differ) */
+{
+    if (id < P_E0)
+        return &TP[id];
+    if (ENGINES[t->engine] == &ENG_DIGITAL && digital_desc(t, id - P_E0))
+        return digital_desc(t, id - P_E0);
+    return &ENGINES[t->engine]->edit[id - P_E0];
+}
+static void all_add(const track_t *t, modw_t *mw, int32_t *off, uint32_t id, int32_t a)
+{
+    const param_desc_t *pd;
+    uint32_t j;
+    if (!a || id == 0xFFu)
+        return;
+    pd = mod_pd(t, id);
+    for (j = 0; j < mw->nk && mw->kid[j] != id; j++)
+        ;
+    if (j == mw->nk) {
+        mw->kid[j] = (uint8_t)id;
+        mw->keep[j] = t->p[id];
+        off[j] = 0;
+        mw->nk++;
+    }
+    off[j] += a * (pd->max - pd->min) / 64;
+}
+static void all_block(const track_t *t, modw_t *mw, int32_t *off)
+{
+    const uint8_t *m = ALL_MAP[trk_mach(t)];
+    #define AN(g) all_now[(g) - G_A_PIT]
+    all_add(t, mw, off, m[0], AN(G_A_TYP));
+    all_add(t, mw, off, m[1], AN(G_A_FM));
+    all_add(t, mw, off, m[2], AN(G_A_FM));
+    all_add(t, mw, off, m[3], AN(G_A_DRV));
+    all_add(t, mw, off, m[4], AN(G_A_CRS));
+    all_add(t, mw, off, P_ATK, AN(G_A_ATK));
+    all_add(t, mw, off, eng_idx(t->eng_req) == ENGI_ANALOG ? P_E0 + AN_DEC_K[(uint32_t)t->p[P_E7] % AN_N] : P_DEC, AN(G_A_DEC));
+    all_add(t, mw, off, P_FLT_CUT, AN(G_A_CUT));
+    all_add(t, mw, off, P_FLT_RES, AN(G_A_RES));
+    all_add(t, mw, off, flt_blend(t) ? P_LN1 : P_FTYPE, AN(G_A_FTP));
+    all_add(t, mw, off, P_FE_AMT, AN(G_A_AMT));
+    all_add(t, mw, off, P_FE_ATK, AN(G_A_FAT));
+    all_add(t, mw, off, P_FE_DEC, AN(G_A_FDC));
+    all_add(t, mw, off, P_DLY, AN(G_A_DLY));
+    all_add(t, mw, off, P_REV, AN(G_A_REV));
+    #undef AN
+}
+
 static __attribute__((noinline)) int mod_begin(track_t *t)
 {
     const int16_t *p = t->p;
-    int32_t lfo, off[NMSLOT];
+    int32_t lfo, off[MOD_NK];
     uint32_t k, j;
     modw_t *mw = &MOD(t);
     mw->on = 0;
@@ -191,7 +264,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
         if (p[P_M1SRC + 3u * k] && p[P_M1DST + 3u * k] && p[P_M1AMT + 3u * k] &&
             (p[P_M1DST + 3u * k] < MD_VEL || (p[P_M1DST + 3u * k] >= MD_X0 && !MD_GLOBAL(p[P_M1DST + 3u * k]))))
             break;
-    if (k == NMSLOT)
+    if (k == NMSLOT && !ALL_IN(t))
         return 0;
     lfo = mulq15(t->lfo_val, t->lfo_fade);              /* (the LFO of the block before: track_render ticks it) */
     mw->on = 1;
@@ -234,9 +307,11 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
             off[j] += (((x * a) >> 6) * (pd->max - pd->min)) >> 15;
         }
     }
+    if (ALL_IN(t))
+        all_block(t, mw, off);
     for (j = 0; j < mw->nk; j++) {
         uint32_t id = mw->kid[j];
-        const param_desc_t *pd = id >= P_E0 ? &ENGINES[t->engine]->edit[id - P_E0] : &TP[id];
+        const param_desc_t *pd = mod_pd(t, id);
         t->p[id] = (int16_t)clamp(mw->keep[j] + off[j], pd->min, pd->max);
     }
     return 1;
@@ -245,7 +320,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
 /* SIMPLE: the globals the tracks' slots move (MD_GLOBAL), around the master's block (fx.c mix_block): each track's
  * offset of its own sources (as mod_begin), added up; the values as they were go back after (mod_g_end), so nothing
  * outside the audio ISR sees them. The reverb's FDBK stays short of its hold unless it is there */
-#define MG_N 24u
+#define MG_N 48u
 static uint8_t mg_n, mg_id[MG_N];
 static int16_t mg_keep[MG_N], mg_base[MG_N];
 static uint8_t mg_ov_n, mg_ov_g[MG_N];                  /* SIMPLE: values laid over globals (seq.c, the FX lane's locks) */
@@ -273,7 +348,9 @@ static uint32_t mg_slot(uint32_t g, int32_t *off)       /* global g's place in m
 static const uint8_t FXL_ID[3][4] = {{G_F1RATE, G_F1WAVE, G_F1DEST, G_F1AMT}, {G_F2RATE, G_F2WAVE, G_F2DEST, G_F2AMT},
                                      {G_F3RATE, G_F3WAVE, G_F3DEST, G_F3AMT}};   /* RATE WAVE DEST AMT */
 static const uint8_t FXD_G[NELEM(N_FXDST)] = {0xFFu, G_AMP, G_MIDI, G_SYNC, G_CRATE, G_CDEPTH, G_INFO, G_DTIME, G_DFDBK,
-                                              G_DCOLOR, G_RSIZE, G_RDAMP, G_RTYPE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, G_PAN, G_DMIX};
+                                              G_DCOLOR, G_RSIZE, G_RDAMP, G_RTYPE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, G_PAN, G_DMIX,
+                                              G_A_PIT, G_A_TYP, G_A_FM, G_A_DRV, G_A_CRS, G_A_ATK, G_A_DEC, G_A_CUT, G_A_RES,
+                                              G_A_FTP, G_A_AMT, G_A_FAT, G_A_FDC, G_A_DLY, G_A_REV};
 static struct { uint32_t ph, rnd; } fxlfo[3];
 static uint32_t fxlfo_seed = 0x6C8E9CF5u;
 static int32_t fxs_gain[4] = {32767, 32767, 32767, 32767};   /* this block's: the delay's sends, the reverb's, the
@@ -366,6 +443,15 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
         uint32_t g = mg_id[j];
         int32_t mx = g == G_RDAMP && mg_base[j] < GP[g].max && off[j] ? GP[g].max - 1 : GP[g].max;
         song.g[g] = (int16_t)clamp(mg_base[j] + off[j], GP[g].min, mx);
+    }
+    {                                                   /* ALL's, as they are now: the next block's tracks take them */
+        uint32_t any = 0;
+        for (j = 0; j < NALL; j++) {
+            all_now[j] = song.g[G_A_PIT + j];
+            any |= (uint32_t)all_now[j];
+        }
+        all_any = any != 0u;
+        all_out = (uint8_t)song.g[G_A_OUT];
     }
 }
 static void mod_g_end(void)

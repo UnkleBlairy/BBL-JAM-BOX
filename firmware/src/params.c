@@ -12,7 +12,8 @@ static const uint8_t LSYNC_DIV[11] = {0, 9, 8, 7, 6, 0, 1, 4, 2, 5, 3};
 static const char *const N_FXRATE[] = {"4BAR", "2BAR", "1/1", "1/2", "1/4", "1/8", "8T", "1/16", "16T", "1/32"};
 static const char *const N_FXWAVE[] = {"SIN", "TRI", "UP", "DOWN", "SQR", "S&H"};
 static const char *const N_FXDST[] = {"OFF", "AMP", "DJ", "C.MIX", "CTUNE", "CFDBK", "CDAMP", "DTIME", "DFDBK", "DTONE",
-                                      "R.CLK", "R.FBK", "R.FLT", "D.SND", "R.SND", "D.OUT", "R.OUT", "PAN", "SMEAR"};
+                                      "R.CLK", "R.FBK", "R.FLT", "D.SND", "R.SND", "D.OUT", "R.OUT", "PAN", "SMEAR",
+    "A.PIT", "A.TYP", "A.FM", "A.DRV", "A.CRS", "A.ATK", "A.DEC", "A.CUT", "A.RES", "A.FTP", "A.AMT", "A.FAT", "A.FDC", "A.DLY", "A.REV"};
 enum { FXD_DSND = 13, FXD_PAN = 17 };                                  /* (D.SND R.SND D.OUT R.OUT: mod.c fxs_gain 0..3) */
 static const char *const N_LTRIG[] = {"NOTE", "FREE"};
 static const char *const N_LPOL[] = {"BI", "UNI"};
@@ -266,6 +267,14 @@ static const param_desc_t GP[G_COUNT] = {
     [G_RTYPE] = PD("FILT", F_INT, -64, 63, 0),   /* the reverb's filter (rev_swarm.c): 0 open, an old kit's GRIT 0 too */
     [G_F3AMT] = PD("AMT", F_BIPCT, -64, 63, 0),
     [G_AMP] = PD("AMP", F_PCT, 0, 127, 127),               /* SIMPLE: the whole mix's level, 127 as it is (fx.c amp_block) */
+    [G_A_PIT] = PD("PITCH", F_INT, -24, 24, 0), [G_A_TYP] = PD("TYPE", F_BIPCT, -64, 63, 0),   /* ALL's offsets (mod.c all_block) */
+    [G_A_FM] = PD("FM", F_BIPCT, -64, 63, 0), [G_A_DRV] = PD("DRIVE", F_BIPCT, -64, 63, 0),
+    [G_A_CRS] = PD("CRUSH", F_BIPCT, -64, 63, 0), [G_A_ATK] = PD("ATK", F_BIPCT, -64, 63, 0),
+    [G_A_DEC] = PD("DEC", F_BIPCT, -64, 63, 0), [G_A_CUT] = PD("CUT", F_BIPCT, -64, 63, 0),
+    [G_A_RES] = PD("RES", F_BIPCT, -64, 63, 0), [G_A_FTP] = PD("TYPE", F_BIPCT, -64, 63, 0),
+    [G_A_AMT] = PD("AMT", F_BIPCT, -64, 63, 0), [G_A_FAT] = PD("ATK", F_BIPCT, -64, 63, 0),
+    [G_A_FDC] = PD("DEC", F_BIPCT, -64, 63, 0), [G_A_DLY] = PD("DLY", F_BIPCT, -64, 63, 0),
+    [G_A_REV] = PD("REV", F_BIPCT, -64, 63, 0), [G_A_OUT] = PD("OUT", F_INT, 0, 63, 0),
     [G_PAN] = PD("PAN", F_BIPCT, -64, 63, 0),               /* SIMPLE: the whole mix's pan (fx.c amp_block) */
     [G_F1WAVE] = PE("WAVE", N_FXWAVE, 0),
     [G_F2WAVE] = PE("WAVE", N_FXWAVE, 0),
@@ -581,7 +590,7 @@ typedef struct {
     const char *title;
     uint8_t fam, scope, graph;
     uint8_t id[4];               /* param ids; 0xFF = empty slot */
-    uint8_t fxt;                 /* SIMPLE: 1 the FX track's only (ui.c page_visible; a track's pages are never its) */
+    uint8_t fxt;                 /* SIMPLE: 1 the FX track's only (ui.c page_visible; a track's pages are never its), 2 its ALL side's */
 } page_t;
 
 /* SIMPLE: the groovebox's pages only (a family's go round in this order: ui.c open_family). EDIT button (FAM_EDIT)
@@ -622,6 +631,13 @@ static const page_t PAGES[] = {
      * key): PITCH PULSE GATE OCT; the track's: LEN DIR SPD GATE (ui_input.c acid_knob, ui_gb.c's dials) */
     {"STAGE", FAM_SEQ, SC_TRACK, GR_ACID, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ACID", FAM_SEQ, SC_TRACK, GR_ACID, {0xFF, 0xFF, 0xFF, 0xFF}},
+    /* ALL (the FX track, OCT+ tapped): the same buttons, each knob an offset on every track (mod.c all_block). LFO, GLO, ARP: no page here */
+    {"ALL OSC", FAM_EDIT, SC_GLOBAL, GR_NONE, {G_A_PIT, G_A_TYP, G_A_FM, G_A_DRV}, 2},
+    {"ALL OSC", FAM_EDIT, SC_GLOBAL, GR_NONE, {G_A_CRS, 0xFF, 0xFF, 0xFF}, 2},
+    {"ALL ENV", FAM_ENV, SC_GLOBAL, GR_NONE, {G_A_ATK, G_A_DEC, 0xFF, 0xFF}, 2},
+    {"ALL FILT", FAM_FLT, SC_GLOBAL, GR_NONE, {G_A_CUT, G_A_RES, G_A_FTP, G_A_AMT}, 2},
+    {"ALL F ENV", FAM_FLT, SC_GLOBAL, GR_NONE, {G_A_FAT, G_A_FDC, 0xFF, 0xFF}, 2},
+    {"ALL SEND", FAM_FX, SC_GLOBAL, GR_NONE, {G_A_DLY, G_A_REV, 0xFF, 0xFF}, 2},
 };
 #define NPAGES (sizeof(PAGES) / sizeof(PAGES[0]))
 static uint8_t mod_ui_slot;      /* the MOD page: the matrix slot (0..3) KNOB 2..4 edit */

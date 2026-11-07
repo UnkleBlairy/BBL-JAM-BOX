@@ -1029,6 +1029,12 @@ static void keyboard_block(void)
                 mt_used = 1;
                 continue;
             }
+            if (all_sel && song.grid <= 1u && key_black(k) && key_place(k) < NTRK) {   /* ALL: the track in or out, silent */
+                kb_note[k] = KB_SILENT;
+                kb_layer |= 1u << k;
+                song.g[G_A_OUT] ^= (int16_t)(1u << key_place(k));
+                continue;
+            }
             if (song.grid == 4u && !key_black(k) && key_place(k) >= 12u && key_place(k) < 16u) {   /* PERF: the beat repeat keys */
                 uint32_t e = key_place(k) - 12u;                    /* PF_R8, PF_R16, PF_R32, PF_REV */
                 kb_note[k] = KB_SILENT;
@@ -1674,6 +1680,20 @@ static __attribute__((noinline)) void cin_record(void)
  * puts them back. Stopping puts them back. Not saved (patterns never are) */
 #define FXN 64u
 static struct { uint64_t trig; int16_t len; uint32_t lk[FXN]; int8_t v[FXN][MOTION_NG]; } fxl = {0, 16};
+/* .. and ALL's knobs: lk's bits from MOTION_NG, the values apart (motion records have no room: MOTION_N is full; saved
+ * sparsely, gb_store.c jam_make) */
+#define FXL_NJ (MOTION_NG + NALL)
+_Static_assert(FXL_NJ <= 32u, "the FX lane's lk: 32 bits");
+static int8_t fxa[FXN][NALL];
+static uint32_t fxl_g(uint32_t j) { return j < MOTION_NG ? MOTION_G[j] : G_A_PIT + j - MOTION_NG; }   /* lock j's global */
+static int8_t *fxl_vp(uint32_t s, uint32_t j) { return j < MOTION_NG ? &fxl.v[s][j] : &fxa[s][j - MOTION_NG]; }
+static uint32_t fxl_j(uint32_t g)                       /* global g's lock number, 0xFF none */
+{
+    uint32_t j = motion_gid(g);
+    if (j != 0xFFu)
+        return j - P_COUNT;
+    return g >= G_A_PIT && g <= G_A_REV ? MOTION_NG + g - G_A_PIT : 0xFFu;
+}
 static uint32_t fxl_pos;                                /* the step playing */
 static uint32_t fxl_len(void) { return fxl.len >= 1 && fxl.len <= (int16_t)FXN ? (uint32_t)fxl.len : 16u; }
 static void fxl_step(uint32_t s)
@@ -1682,10 +1702,10 @@ static void fxl_step(uint32_t s)
     s %= FXN;
     if (!((fxl.trig >> s) & 1u))
         return;
-    for (j = 0; j < MOTION_NG; j++)
+    for (j = 0; j < FXL_NJ; j++)
         if ((fxl.lk[s] >> j) & 1u) {
-            mg_ov_g[n] = MOTION_G[j];
-            mg_ov_v[n++] = fxl.v[s][j];
+            mg_ov_g[n] = (uint8_t)fxl_g(j);
+            mg_ov_v[n++] = *fxl_vp(s, j);
         }
     mg_ov_n = (uint8_t)n;
 }
