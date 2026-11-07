@@ -363,6 +363,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - PARAM: leaving it (or another knob / track) puts that knob back to the sound's own value (ui_input.c par_poll; Blair: a cutoff stayed dull).
 - SMK-37 Elite pads (Blair's plan, not built yet): the 16 pads are the step sequencer: press a key on the keyboard, press a pad, that key is baked into the step. Pads can't be steps and triggers at once, so a key command flips them: SEQ mode = the steps run on the pads and the black keys play trigs; trigger mode = bottom row plays the tracks, top row mutes.
 - SMK-37 Elite faders 1-4 = macros 1-4 (Blair, 2026-11-07; ui.c xf_poll, main.c smk_faders): down = the sound, up = the macro's values, like the crossfader; each takes over once moved. No FADER BANK options. Later: a HOME mixer page per 4 tracks, knobs 1-4 PAN and faders 1-4 VOL.
+- SMK-37 Elite KEY LOCK (Blair, 2026-11-07; seq.c kb_lock / KB_SEL, ui_input.c): < + > = the keybed and wheels stay on the selected track (its own octave) in KEY and SEQ mode, whatever track is picked after; the knobs, pads and screen follow the selection. A white bar over its square; "KEYS LOCKED TRACK n" / "KEYS UNLOCKED". Not saved. SAVE: keys by place from the lowest C; PERF: the pads only, keybed dead.
 
 ## Workflow (after every change)
 

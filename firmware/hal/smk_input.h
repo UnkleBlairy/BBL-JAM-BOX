@@ -108,7 +108,10 @@ static uint8_t smk_pad_note[SMK_NPAD];   /* the note key a pad pressed (+1; 0 = 
  *   1 SEQ mode: the keybed plays notes, the pads are the steps (fm1_in.notes = the pads)
  *   2 KEY mode: the keybed plays notes, the pads are the trigs, mutes and repeats (fm1_in.vpads, seq.c pads_block)
  *   3 PARAM, LOCKS: the pads are the steps; the keybed's first 16 white keys from its lowest C (whatever the octave) are
- *     the FM-1's white keys 1..16 (the values, the LOCKS keys), every other key is dead */
+ *     the FM-1's white keys 1..16 (the values, the LOCKS keys), every other key is dead
+ *   4 SAVE (Blair): the keys by place from the keybed's lowest C: its first 16 white keys = the FM-1's white keys,
+ *     its first 11 black keys = the FM-1's black keys (the slots and kits with no dead keys before them)
+ *   5 PERF (Blair): the pads only (as white keys 1..16: macros, fade times, repeats), the keybed dead */
 static volatile uint8_t smk_route;
 static volatile uint8_t smk_enc_off;          /* encoders that do nothing (main.c smk_grid: K3, K4; < > and the banks do their jobs) */
 static volatile uint8_t smk_seq_btn = 15;     /* SEQ's button (panel.c, by position) */
@@ -121,6 +124,21 @@ static const uint8_t SMK_KW[16] = {0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21,
 static uint8_t smk_pad_vel[SMK_NPAD];         /* each pad's last hit */
 /* SEQ held + pad 1..4, SEQ mode: the page keys' note keys (black keys 8..11, seq.c key_place GBS_PG..) */
 static const uint8_t SMK_PAGE_NOTE[4] = {17, 20, 22, 25};
+static const uint8_t SMK_FM1_BLACK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};   /* the FM-1's black keys' bits */
+static uint32_t smk__placed(uint64_t keys)              /* route 4: the keybed by place (C3 = white key 1, C#3 = black 1) */
+{
+    uint32_t k, w = 0, b = 0, m = 0;
+    for (k = 0; k < FM1_NKEY; k++) {
+        uint32_t s = k % 12u, blk = s == 1u || s == 3u || s == 6u || s == 8u || s == 10u;
+        if (((keys >> k) & 1u) && (blk ? b < 11u : w < 16u))
+            m |= 1u << (blk ? SMK_FM1_BLACK[b] : SMK_WHITE_NOTE[w]);
+        if (blk)
+            b++;
+        else
+            w++;
+    }
+    return m;
+}
 #define SMK_WHITE_BITS (1u << 0 | 1u << 2 | 1u << 4 | 1u << 6 | 1u << 7 | 1u << 9 | 1u << 11 | 1u << 12 | 1u << 14 | \
                         1u << 16 | 1u << 18 | 1u << 19 | 1u << 21 | 1u << 23 | 1u << 24 | 1u << 26)
 #define SMK_WHITE_OF_PAD(p) (smk_pad_grid ? (p) : (p) < 8u ? (p) + 8u : (p) - 8u)
@@ -337,8 +355,21 @@ static void smk__route(void)                             /* the keys' two source
             w |= 1u << SMK_WHITE_NOTE[i];
     fm1_in.kwedges |= w & ~fm1_in.kw;
     fm1_in.kw = w;
-    fm1_in.play = r == 3u ? w : r ? k : k | p;
+    if (r == 4u)
+        k = smk__placed(keys);
+    if (r == 5u)
+        k = 0;
+    fm1_in.play = r == 3u ? w : r == 1u || r == 2u ? k : k | p;
     fm1_in.notes = r == 1u || r == 3u ? p : r == 2u ? k : k | p;
+}
+/* route 4's FM-1 key bit -> the bit the same keybed key has in the other routes (0: an outer key, nothing held) */
+static uint32_t smk_place_bit(uint32_t bit)
+{
+    uint32_t k;
+    for (k = SMK_KEY_F3; k < SMK_KEY_F3 + 27u; k++)
+        if (((fm1_in.keys >> k) & 1u) && smk__placed((uint64_t)1u << k) == 1u << bit)
+            return 1u << (k - SMK_KEY_F3);
+    return 0;
 }
 
 static void smk__key_event(uint32_t k, uint32_t vel)     /* vel 0 = release */
@@ -359,11 +390,14 @@ static void smk__key_event(uint32_t k, uint32_t vel)     /* vel 0 = release */
         } else {
             fm1_in.knotes &= ~bit;
         }
-        smk__route();
     } else {
         smk__extq(k, vel);
-        if (smk_route == 3u)
-            smk__route();                               /* (C3 D3 E3: white keys 1..3 there) */
+    }
+    {
+        uint32_t was = fm1_in.notes;
+        smk__route();                                   /* (route 3, 4: the outer keys count too) */
+        if (smk_route == 4u)
+            fm1_in.notes_pressed |= fm1_in.notes & ~was;
     }
 }
 

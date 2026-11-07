@@ -83,7 +83,8 @@ static void smk_grid(void)
     smk_enc_off = (uint8_t)(1u << panel.enc[EN_ALGO] | 1u << panel.enc[EN_PRESET]);   /* (Blair: moved by mistake) */
     smk_fx_track = (uint8_t)fxl_sel;
     smk_set_route(song.grid == 1u ? 1u : song.grid == 0u ? 2u :              /* SEQ: the pads are steps; KEY: trigs, mutes, */
-                  (song.grid == 6u || song.grid == 7u) && !fxl_sel ? 3u : 0u);   /* .. repeats; PARAM LOCKS: steps + the first whites */
+                  (song.grid == 6u || song.grid == 7u) && !fxl_sel ? 3u :      /* .. repeats; PARAM LOCKS: steps + the first whites */
+                  song.grid == 5u ? 4u : song.grid == 4u ? 5u : 0u);            /* SAVE: the keys by place from the lowest C; PERF: pads */
 }
 
 /* the SMK-37 Pro's 4 faders = macros 1..4 (Blair): down the sound as it is, up the macro's values (ui.c xf_poll, as the

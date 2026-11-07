@@ -1103,7 +1103,11 @@ static void gbsv_keys(uint32_t pressed)
             continue;
         }
         if (ld)
+#if BOARD_SMK37
+            kb_eat |= smk_place_bit(k);                 /* (the same key once the keys are notes again) */
+#else
             kb_eat |= 1u << k;                          /* (the key that loaded: no note as the screen closes) */
+#endif
         gbsv_did = 1;
         ui.force = 1;
         if (!gbsv)
@@ -2484,10 +2488,41 @@ static void ui_input(void)
         static const struct { uint8_t btn, role; int8_t d; } NUDGE[4] = {
             {SMK_BTN_LEFT, EN_ALGO, -1}, {SMK_BTN_RIGHT, EN_ALGO, 1},
             {SMK_BTN_KNOB_BANK, EN_PRESET, -1}, {SMK_BTN_FADER_BANK, EN_PRESET, 1}};
+        static uint8_t lr_sel, lr_fx;                   /* (the track before < or >: what < + > locks) */
+        uint32_t lrb = 1u << SMK_BTN_LEFT | 1u << SMK_BTN_RIGHT, lrp = pressed & lrb;
+        if (lrp && smk_btn_free(SMK_BTN_LEFT) && smk_btn_free(SMK_BTN_RIGHT)) {
+            if ((fm1_in.buttons & lrb) == lrb) {        /* < + > = KEY LOCK on / off (the second press: no track change) */
+                pressed &= ~lrb;
+                if (fxl_sel != lr_fx)
+                    smk_enc_nudge(panel.enc[EN_ALGO], (lrp >> SMK_BTN_LEFT & 1u ? -1 : 1) * panel.dir[EN_ALGO]);
+                else if (song.sel != lr_sel && lrp != lrb)
+                    track_select(lr_sel);               /* (the first press's change undone) */
+                if (lrp == lrb)
+                    lr_sel = (uint8_t)song.sel, lr_fx = (uint8_t)fxl_sel;
+                if (kb_lock) {
+                    kb_lock = 0;
+                    ui_message("KEYS UNLOCKED");
+                } else if (lr_fx) {
+                    ui_message("PICK A TRACK");
+                } else {
+                    static char m[24] = "KEYS LOCKED TRACK 1";
+                    m[18] = (char)('1' + lr_sel % NTRK);
+                    kb_lock_oct = (int8_t)song.octave;
+                    kb_lock = (uint8_t)(lr_sel % NTRK + 1u);
+                    ui_message(m);
+                }
+                ui.force = 1;
+            } else {
+                lr_sel = (uint8_t)song.sel;
+                lr_fx = (uint8_t)fxl_sel;
+            }
+        }
         for (k = 0; k < 4u; k++)
             if (((pressed >> NUDGE[k].btn) & 1u) && smk_btn_free(NUDGE[k].btn))
                 smk_enc_nudge(panel.enc[NUDGE[k].role], NUDGE[k].d * panel.dir[NUDGE[k].role]);
     }
+    if (kb_lock)                                        /* (KEY LOCK: the locked track's octave, OCT there or kept) */
+        kb_lock_oct = (int8_t)((kb_lock - 1u) == song.sel % NTRK ? song.octave : trk_oct[(kb_lock - 1u) % NTRK]);
 #endif
     fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (MENU > USB LEVEL: fx.c, audio.c) */
     scope_mix = (ui_prefs2 & (PREF_SCOPE_MIX >> 16)) != 0u;   /* (MENU > SCOPE: fx.c, audio.c) */

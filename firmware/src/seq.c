@@ -41,6 +41,15 @@ static uint8_t kb_note[KB_SLOTS], kb_trk[KB_SLOTS];  /* per key: the note it sta
  * the root is found by ear, then steps are punched in */
 static uint8_t lastn[NTRK][4], lastc[NTRK], lheld[NTRK], kb_lh[KB_SLOTS];   /* (kb_lh: key k counts in lheld) */
 static uint32_t kb_eat;                         /* SIMPLE: keys whose press is silent (the LOAD screen's key: it closed it) */
+#if BOARD_SMK37
+/* KEY LOCK (Blair; ui_input.c, < + >): the keybed and the wheels play track kb_lock - 1 whatever is selected, at that
+ * track's own octave (kb_lock_oct), in KEY and SEQ mode; 0 = off. Not saved */
+static volatile uint8_t kb_lock;
+static volatile int8_t kb_lock_oct;
+#define KB_SEL ((uint32_t)(kb_lock && (smk_route == 1u || smk_route == 2u) ? kb_lock - 1u : song.sel) % NTRK)
+#else
+#define KB_SEL (song.sel % NTRK)
+#endif
 static uint8_t kb_g[KB_SLOTS];                         /* SIMPLE: key k plays the track's step notes (grid_chord), not its own */
 static uint8_t in_key;                   /* the key (+ 1) whose notes go into input_on now (key_on), 0: none (MIDI IN) */
 static uint8_t kb_vel = 100;             /* 1.5.6 (#84): the keys' velocity (MENU > SELECT VEL, ui_input.c sel_play) */
@@ -169,6 +178,10 @@ static uint32_t kb_pitch(const track_t *t, uint32_t k, int32_t oct)
 static uint32_t kb_map(const track_t *t, uint32_t k)
 {
     int32_t n = kb_engine(t, k);
+#if BOARD_SMK37
+    if (n < 0 && kb_lock && t == &trk[(kb_lock - 1u) % NTRK])
+        return kb_pitch(t, k, kb_lock_oct);             /* (KEY LOCK: the locked track's own octave) */
+#endif
     return n >= 0 ? (uint32_t)n : kb_pitch(t, k, song.octave);
 }
 
@@ -1052,7 +1065,7 @@ static void ext_keys_block(void)
 {
     int32_t e;
     while ((e = smk_extkey_take()) >= 0) {
-        uint32_t k = (uint32_t)e >> 8, v = (uint32_t)e & 0x7Fu, sel = song.sel % NTRK, n, mc;
+        uint32_t k = (uint32_t)e >> 8, v = (uint32_t)e & 0x7Fu, sel = KB_SEL, n, mc;
         if (k >= FM1_NKEY)
             continue;
         if (!v) {
@@ -1171,7 +1184,7 @@ static void keyboard_block(void)
         if (!((ch >> k) & 1u))
             continue;
         if ((cur >> k) & 1u) {                    /* the selected track; the key-up goes to the same one */
-            kb_trk[k] = song.sel;
+            kb_trk[k] = (uint8_t)KB_SEL;
             if ((kb_eat >> k) & 1u) {             /* (it loaded a sound / kit: no note) */
                 kb_eat &= ~(1u << k);
                 kb_note[k] = KB_SILENT;
@@ -1969,7 +1982,7 @@ static void smk_wheels_block(void)
 {
     static uint8_t prev = 0xFF, lm = 0xFF;
     static int32_t lb = 0x7FFFFFFF;
-    uint32_t sel = song.sel % NTRK, mc = trk_midi_ch(sel), m = smk_modw;
+    uint32_t sel = KB_SEL, mc = trk_midi_ch(sel), m = smk_modw;   /* (KEY LOCK: the locked track) */
     int32_t b = smk_bend14;
     if (sel != prev) {
         if (prev < NTRK) {

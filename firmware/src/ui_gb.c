@@ -32,6 +32,9 @@ typedef struct {
     uint8_t nud;                             /* a step held + SELECT turned: its NUDGE + 9 (1..16), 0 no pop-up */
     uint8_t rec;                             /* the selected track is armed (REC): a red REC by the BPM, 1 + its glow 0..15 */
     uint8_t thit, tmute;                     /* the track squares (the bottom): bit k track k just hit, is muted */
+#if BOARD_SMK37
+    uint8_t klock;                           /* KEY LOCK: the keys' track + 1 (a bar over its square) */
+#endif
     uint16_t brd;                            /* the loop border: how far round (1..960 px, the selected track's loop); 0 stopped */
     uint8_t icon, picon, hit, an;            /* the header's icon and the machine pill's (IC_*, engines.c); a drum just hit; an 808 */
     uint8_t vic[4];                          /* a dial's value as an icon (SAMPLER's MODE), 0 = its text */
@@ -364,6 +367,9 @@ static void gb_fill(gb_view_t *v)
         if (trk[k].p[P_MUTE])
             v->tmute |= (uint8_t)(1u << k);
     }
+#if BOARD_SMK37
+    v->klock = kb_lock;
+#endif
     if (song.playing) {                           /* the loop border: the selected track's place in its loop */
         const track_t *t = &trk[song.sel % NTRK];
         uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u, idx = t->seq_idx % len;
@@ -1136,6 +1142,9 @@ static void gb_overlay(const gb_view_t *v, uint16_t bgc, int direct)
                 gb_ovr(x + i, y + i, 2, 1, GB_W, direct);
                 gb_ovr(x + 14u - i, y + i, 2, 1, GB_W, direct);
             }
+#if BOARD_SMK37
+        gb_ovr(x, y - 5u, 16, 3, v->klock == k + 1u ? GB_W : bgc, direct);   /* (KEY LOCK: a bar over the keys' track) */
+#endif
     }
 }
 

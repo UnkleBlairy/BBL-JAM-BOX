@@ -15,7 +15,7 @@
 #define KEYS_PLAY fm1_in.play
 #define KEYS_HELD (fm1_in.notes | fm1_in.play | fm1_in.vpads)
 #define KB_SLOTS 33u
-#define KB_OCT_MUTES (!smk_route || smk_route == 3u)
+#define KB_OCT_MUTES (smk_route != 1u && smk_route != 2u)
 #else
 #define KB_GRID song.grid
 #define KEYS_PLAY fm1_in.notes
