@@ -292,9 +292,13 @@ def read_flash(say, device, path):
     if path.exists():
         path.unlink()
     p = subprocess.Popen([sys.executable, "-u", str(TOOL), "--device", device, "--chip", "wl82", f"read 0 {SIZE:#x} {path}"],
-                         cwd=str(TOOL.parent), env=env, stdout=subprocess.PIPE, text=True, errors="replace")
-    for ln in p.stdout:
-        say("    " + ln.rstrip())
+                         cwd=str(TOOL.parent), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         errors="replace")
+    for ln in p.stdout:                                 # (errors in the log too; the progress bar only on screen)
+        if "%|" in ln:
+            print("\r    " + ln.rstrip()[:70], end="", flush=True)
+        elif ln.strip():
+            say("    " + ln.rstrip())
     return p.wait() == 0 and path.exists()
 
 
