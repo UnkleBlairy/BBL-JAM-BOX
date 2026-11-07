@@ -156,6 +156,7 @@ static inline __attribute__((always_inline)) uint32_t fm_ratio_inc(uint32_t inc,
 
 static inline __attribute__((always_inline)) uint32_t digital_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 2065u; }
 
+static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, const vmod_t *m, int32_t mo, int32_t pre);   /* (below) */
 /* the filter after the operators: ANALOG's (eng_analog.c: Simper's SVF, LP / BP / HP, drive, soft knee) */
 static inline int32_t digital_filter(const tsvf_t *f, int32_t fk, uint32_t ft, int32_t s, int32_t *ic1, int32_t *ic2)
 {
@@ -179,31 +180,7 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
     uint32_t ph0, ph1, ph2, ph4;
     uint32_t mach = FELUCCA_SIMPLE ? (uint32_t)p[P_E7] % 6u : 0u, mi0 = 0, mi1 = 0, mi2 = 0;   /* 0 = SYN, 1 BD 2 SD 3 HH 4 CYM 5 PERC */
     int32_t mT = 32767, mA = 0, mB = 0, mC = 0, mD = 0, mE = 0, mF = 0, mG = 0, mH = 0, mR = 1, mHold = 0;
-    int32_t cut = (p[P_FLT_CUT] << 8) + m->cutoff + (p[P_FLT_KTR] * (v->pitch16 - 60 * 16) >> 4);
-    {   /* the filter envelope (ATK DEC SUS REL, AMT deep, per block): 0 .. 1 in Q24 */
-        int32_t fe = v->s[2], fs = v->s[3], sus = (int32_t)p[P_FE_SUS] * (1 << 17);
-        if (!v->gate)
-            fs = 4;
-        if (fs == 1) {
-            fe += (int32_t)ENV_LIN[p[P_FE_ATK] & 127];
-            if (fe >= (1 << 24)) { fe = 1 << 24; fs = 2; }
-        } else if (fs == 2) {
-            fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, ENV_EXP[p[P_FE_DEC] & 127]) : sus;
-        } else if (fs == 4) {
-            fe -= mulq16(fe, ENV_EXP[p[P_FE_REL] & 127]);
-        }
-        fe = clamp(fe, 0, 1 << 24);
-        v->s[2] = fe;
-        v->s[3] = fs;
-        cut += ((fe >> 9) * p[P_FE_AMT]) >> 6;
-        if (v == &t->v[t->m_vi])
-            t->m_fenv = fe >= (1 << 24) ? 32767 : fe >> 9;   /* (FENV, a matrix source: mod.c) */
-    }
-    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], ic1 = v->s[0], ic2 = v->s[1];
-    int32_t fk = ANALOG_K(p[P_FLT_RES]);
-    uint32_t ft = (uint32_t)p[P_FTYPE];
-    tsvf_t flt;
-    tsvf_coef(&flt, cut, p[P_FLT_RES]);
+    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], d_[CTL];
     /* modulator envelope: decays (MODDEC) towards 25 %, per block */
     if (!mach)
         v->s[4] += mulq16((1 << 22) - v->s[4], ENV_EXP[p[P_E5] & 127]);
@@ -352,17 +329,17 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
         }
         if (drv)
             s = softclip(((s >> 2) * (drive >> 2)) >> 11);
-        s = digital_filter(&flt, fk, ft, s, &ic1, &ic2);
-        out[i] += voice_amp(s, m, i);   /* full-scale sines: 6 dB below the others */
+        d_[i] = s;
     }
+    RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], 0);
+    for (i = 0; i < n; i++)
+        out[i] += voice_amp(d_[i], m, i);   /* full-scale sines: 6 dB below the others */
     v->ph[0] = ph0;
     v->ph[1] = ph1;
     v->ph[2] = ph2;
     v->s[7] = (int32_t)ph4;
     v->s[5] = fb1;
     v->s[6] = fb2;
-    v->s[0] = ic1;
-    v->s[1] = ic2;
 }
 
 /* Independent operator envelopes use a shared 640-byte runtime table, never
@@ -544,6 +521,63 @@ static inline __attribute__((always_inline)) void mono_glide(int32_t *cs, int32_
         *cs = ct + 1;
     else
         *cs += (d + (d > 0 ? 127 : d < 0 ? -127 : 0)) >> 7;
+}
+
+/* Every machine's filter but FM SYN's and MONO's own loops (the same sums): the 808s, the FM drums, the sampler. d[] holds the
+ * block before the filter, is left filtered. The filter envelope always runs (s[2], s[3]: level, stage, FENV follows it).
+ * pre 0: always filters (FM drums, sampler: at the top it still takes a little off the very highs, the sound they have always
+ * had). pre > 0, an 808: wide open with no RES and TYPE at LP it isn't there at all (no cost, the sound bit for bit); closing it
+ * starts from the sound's level (no click), and pre (Q12, its level trim) goes before it, so quiet machines ring and growl alike.
+ * v->fcs = CUT's glide + 1, 0 = not started. Returns 1 when it filtered */
+static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, const vmod_t *m, int32_t mo, int32_t pre)
+{
+    const int16_t *p = t->p;
+    int32_t ct = (p[P_FLT_CUT] << 8) + m->cutoff, cut = p[P_FLT_KTR] * (v->pitch16 - 60 * 16) >> 4;
+    int32_t fe = v->s[2], fs = v->s[3], sus = (int32_t)p[P_FE_SUS] * (1 << 17), res = p[P_FLT_RES], cs = v->fcs, ic1, ic2;
+    uint32_t i;
+    mono_flt_t flt;
+    if (!v->gate)
+        fs = 4;
+    if (fs == 1) {
+        fe += (int32_t)ENV_LIN[p[P_FE_ATK] & 127];
+        if (fe >= (1 << 24)) { fe = 1 << 24; fs = 2; }
+    } else if (fs == 2) {
+        fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, ENV_EXP[p[P_FE_DEC] & 127]) : sus;
+    } else if (fs == 4) {
+        fe -= mulq16(fe, ENV_EXP[p[P_FE_REL] & 127]);
+    }
+    fe = clamp(fe, 0, 1 << 24);
+    v->s[2] = fe;
+    v->s[3] = fs;
+    cut += ((fe >> 9) * p[P_FE_AMT]) >> 6;
+    if (v == &t->v[t->m_vi])
+        t->m_fenv = fe >= (1 << 24) ? 32767 : fe >> 9;
+    mo = clamp(mo, 0, 127);
+    if (pre && ct + cut >= (127 << 8) && !res && !mo && (!cs || cs - 1 + cut >= (127 << 8))) {
+        v->fcs = 0;                                   /* (open, its glide there too) */
+        return 0;
+    }
+    ic1 = v->s[0];
+    ic2 = v->s[1];
+    if (pre) {
+        for (i = 0; i < n; i++)
+            d[i] = (d[i] * pre) >> 12;
+        if (!cs) {
+            ic1 = 0;
+            ic2 = d[0] >> 1;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        if (!(i & 7u)) {
+            mono_glide(&cs, ct);
+            mono_fcoef(&flt, cs - 1 + cut, res);
+        }
+        d[i] = mono_filter(&flt, mo, d[i], &ic1, &ic2);
+    }
+    v->fcs = cs;
+    v->s[0] = ic1;
+    v->s[1] = ic2;
+    return 1;
 }
 
 /* FM SYN (see SYN_D): op A ph[0], B ph[1], C ph[2], D s[7]; s[0..1] the filter, s[2..3] its envelope (s[3] & 7: stage,

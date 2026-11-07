@@ -383,8 +383,9 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - CRUSH replaced AGE (Blair, Octatrack-style): one knob, sample-rate and bit reduction together, a held sample with no
   smoothing, so the aliasing stays. 0 = clean; top = ~40 x fewer samples, ~5 bits (CRUSH_RATE, CRUSH_BITS, top of
   eng_analog.c). Measured after AN_TRIM, so quiet machines crush alike. An old sound's AGE value loads as CRUSH.
-- 808s run their own envelopes and filters: the ENV and FILTER pages do
-  nothing on an 808 track.
+- One filter on every machine, the MS-20-like SVF (Blair, confirmed on the FM-1 2026-11-07; eng_digital.c mono_filter, flt_run for 808s, FM drums, sampler; TYPE a blend: P_LN1 on FM SYN / MONO, P_FTYPE on the rest). It comes after an 808's DRIVE and CRUSH; wide open with no RES and TYPE LP an 808 skips it (no cost, bit for bit). FM drums and the sampler always run it, so they keep their sound.
+- 808s: an attack-decay ENV like the FM drums. ENV page DEC = the machine's DEC knob (same stored value, eng_analog.c AN_DEC_K), ATK P_ATK (0 = as before); ENV DEST follows the main part's level. No TONE knob but the snare's (the noise); the value stays hidden and saved (AN_TONE_K). A SHAPE knob only if Blair misses it.
+- A sound saved since then is marked in P_LN4 (gb_store.c GB_FLT_MARK); an older one: TYPE 0 1 2 becomes the blend, an older 808's filter and ATK load open, as they did nothing.
 - 808 HAT/CLAP/CYMBAL/RIM/COW get a level trim (eng_analog.c AN_TRIM) so they
   sit with the FM drums (the prototype evened them with a compressor).
 - The 808 machine pill is drawn filled (inverted) so you can tell it from FM.

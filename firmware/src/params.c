@@ -276,7 +276,8 @@ static const param_desc_t AD_SUS = {"-", F_INT, 0, 127, 90, 0, 0}, AD_REL = {"-"
 static const param_desc_t AD_NONE = {"-", F_INT, 0, 127, 0, 0, 0};
 /* SIMPLE: lane ids that are a knob of track t's engine: LEVEL (P_LN0) ANALOG's and SAMPLER's, AGE (P_LN1) ANALOG's,
  * GATE (P_LN2) SAMPLER's */
-/* SIMPLE: the track's filter is MONO's (eng_digital.c mono_filter): MONO and FM SYN; its TYPE a blend in P_LN1 */
+/* SIMPLE: every track's filter is MONO's (eng_digital.c mono_filter), its TYPE a blend. This: MONO and FM SYN, TYPE in P_LN1;
+ * the rest have it in P_FTYPE (P_LN1 is an 808's CRUSH) */
 static int flt_blend(const track_t *t)
 {
     uint32_t e = eng_idx(t->eng_req);
@@ -296,6 +297,8 @@ static const param_desc_t *track_desc(const track_t *t, uint32_t id)
         const param_desc_t *d = e->desc ? e->desc(t, id - P_E0) : 0;   /* a mode-dependent label / names */
         return d ? d : &e->edit[id - P_E0];
     }
+    if (FELUCCA_SIMPLE && id == P_FTYPE && !flt_blend(t))
+        return &MONO_TYPE;                            /* (the others: the same filter, the blend in P_FTYPE) */
     if (FELUCCA_SIMPLE && id == P_LN1 && flt_blend(t))
         return &MONO_TYPE;                            /* (MONO's and FM SYN's filter TYPE) */
     if (FELUCCA_SIMPLE && id >= P_LN0 && id <= P_LN2 && !ln_on(t, id))
@@ -359,6 +362,10 @@ static int mdst_live(const track_t *t, int32_t v)
     uint32_t e = eng_idx(t->eng_req);
     if (v == 6)                                     /* SCRUB: the sampler's */
         return e == ENGI_SAMPLER;
+    if (e == ENGI_ANALOG && v >= 12 && v <= 18 && AN_TONE_K[t->p[P_E7] % AN_N] && (uint32_t)v - 12u == AN_TONE_K[t->p[P_E7] % AN_N])
+        return 0;                                   /* (a TONE the filter replaced) */
+    if (e == ENGI_ANALOG && v == 24)
+        return 0;                                   /* (an 808's DEC is its own knob, E1.. above) */
     if (v >= 12 && v <= 18)                         /* E1..E7 */
         return track_desc(t, P_E0 + (uint32_t)v - 12u)->label[0] != '-';
     if (v >= 51 && v <= 53)                         /* LEVEL / SAT, AGE / TYPE, GATE */
@@ -366,8 +373,6 @@ static int mdst_live(const track_t *t, int32_t v)
     if (v >= 62 && v <= 67)
         return e == ENGI_DIGITAL && t->p[P_E7] % 6 == 0;
     if (v == 2 || (v >= 23 && v <= 26) || (v >= 40 && v <= 45)) {
-        if (e == ENGI_ANALOG)
-            return 0;
         if (v == 25 || v == 26)                     /* a drum's ENV: attack and decay only */
             return track_desc(t, v == 25 ? P_SUS : P_REL)->label[0] != '-';
     }
@@ -607,6 +612,14 @@ static const uint8_t *alt_ids(const page_t *pg)
  * MONO's filter TYPE is P_LN1 (a blend, 0..127). PITCH (P_TRANS, semitones): the sampler's OSC 1 KNOB 1, FM SYN's OSC 2 KNOB 4 (where the 808s have LEVEL) */
 static uint32_t page_id_an(const page_t *pg, uint32_t id)
 {
+    if (FELUCCA_SIMPLE && eng_idx(TSEL->eng_req) == ENGI_ANALOG) {   /* an 808: DEC on the ENV page, no TONE but the snare's */
+        uint32_t mach = (uint32_t)TSEL->p[P_E7] % AN_N;
+        if (id == P_DEC && pg->fam == FAM_ENV)
+            return P_E0 + AN_DEC_K[mach];
+        if (pg->scope == SC_ENGINE && id >= P_E0 && id < P_E7 &&
+            (id == P_E0 + AN_DEC_K[mach] || (AN_TONE_K[mach] && id == P_E0 + AN_TONE_K[mach])))
+            return 0xFFu;
+    }
     if (FELUCCA_SIMPLE && pg->scope == SC_ENGINE) {     /* FM SYN: MOD C, MOD D, TUNE instead of OSC 2 */
         int syn = eng_idx(TSEL->eng_req) == ENGI_DIGITAL && TSEL->p[P_E7] % 6 == 0;
         if (pg->id[0] == P_FM3_ATK || pg->id[0] == P_FM4_ATK || pg->id[0] == P_FM4_LEVEL)

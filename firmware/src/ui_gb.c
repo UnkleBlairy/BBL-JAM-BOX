@@ -129,8 +129,7 @@ static uint32_t gb_page_icon(const page_t *pg, uint32_t mach)
     if (str_eq(pg->title, "AMP"))
         return IC_NONE;
     if (pg->fam == FAM_FLT)
-        return IC_LP + (flt_blend(t) ? (uint32_t)(clamp(t->p[P_LN1], 0, 127) + 32) / 64u
-                                                         : (uint32_t)t->p[P_FTYPE] % 3u);   /* (MONO: the nearest) */
+        return IC_LP + (uint32_t)(clamp(t->p[flt_blend(t) ? P_LN1 : P_FTYPE], 0, 127) + 32) / 64u;   /* (the nearest) */
     if (pg->fam == FAM_LFO)
         return IC_SINE + (uint32_t)t->p[P_LWAVE] % 5u;
     if (pg->fam == FAM_TRK)                             /* VOLUME, CLOCK: all the tracks', none */

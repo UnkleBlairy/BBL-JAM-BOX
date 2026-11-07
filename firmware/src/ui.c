@@ -382,7 +382,15 @@ static int page_visible(uint32_t i)
         return 0;
     if (FELUCCA_SIMPLE && PAGES[i].fam == FAM_SEQ)      /* (a track playing its ACID: its pages, not SEQ's; the FX */
         return (PAGES[i].graph == GR_ACID) == (!fxl_sel && acid_on(&trk[song.sel % NTRK]));   /* track: SEQ's) */
-    return PAGES[i].scope != SC_ENGINE || page_id_an(&PAGES[i], PAGES[i].id[0]) != 0xFFu;
+    if (PAGES[i].scope != SC_ENGINE)
+        return 1;
+    {                                                   /* (any knob on it: an 8TOM's OSC 2 starts with a gap) */
+        uint32_t k;
+        for (k = 0; k < 4u; k++)
+            if (PAGES[i].id[k] != 0xFFu && page_id_an(&PAGES[i], PAGES[i].id[k]) != 0xFFu)
+                return 1;
+    }
+    return 0;
 }                                                     /* (SIMPLE: AGE only on an ANALOG track) */
 static uint32_t acid_pg(const page_t *pg)              /* an ACID page's place: 0 STAGE, 1 ACID */
 {
@@ -1559,6 +1567,13 @@ static void machine_defaults_p(const track_t *t, int16_t *p)   /* (into p: t's v
     if (m->engine == ENGI_ANALOG) {                   /* an 808: its LEVEL (the eighth knob), AGE */
         p[P_LN0] = AN_DEF[m->sub % AN_N][7];
         p[P_LN1] = 0;                                 /* CRUSH: clean at the start */
+        p[P_ATK] = 0;                                 /* its filter open, nothing moving it: as the machine sounds alone */
+        p[P_FLT_CUT] = 127;
+        p[P_FLT_RES] = 0;
+        p[P_FTYPE] = 0;
+        p[P_FE_AMT] = 0;
+        p[P_FLT_KTR] = 0;
+        p[P_ED_FLT] = p[P_ED_PIT] = p[P_LD_FLT] = 0;
     } else if (m->engine == ENGI_SAMPLER) {           /* the sampler: LEVEL, GATE, track n's slot n */
         p[P_LN0] = 100;
         p[P_LN2] = TP[P_LN2].def;

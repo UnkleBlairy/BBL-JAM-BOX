@@ -12,7 +12,7 @@
  *
  * Knobs: OSC 1 PITCH STRETCH START LEN, OSC 2 MODE SLOT LOFI LEVEL (P_LN0), the GATE page GATE (P_LN2) SCRUB (P_DIST:
  * the old distortion's id, 0 in every sampler sound saved before). E7 = the machine (one). The ENV and FILTER pages work
- * as on the FM machines (the filter is DIGITAL's).
+ * as on the FM machines (the filter: flt_run, eng_digital.c).
  *
  * SCRUB, a tape head (0 off, 1..127 = where it sits from the start to the end of START / LEN's window, however small;
  * MODE STRETCH GATE don't apply). The
@@ -483,32 +483,8 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     adv = (1u << (h->gb - 1u + 20u)) / SMP_STRETCH[(uint32_t)p[P_E1] & 127u];   /* STRETCH (live): the next grain, Q8 */
     if (h->scr && !h->done)
         smp_scrub_block(h, s, p, clamp(p[P_DIST], 0, 127), n, r);
-    /* the filter (DIGITAL's, with its envelope and DRIVE) */
-    int32_t cut = (p[P_FLT_CUT] << 8) + m->cutoff + (p[P_FLT_KTR] * (v->pitch16 - 60 * 16) >> 4);
-    {
-        int32_t fe = v->s[2], fs = v->s[3], sus = (int32_t)p[P_FE_SUS] * (1 << 17);
-        if (!v->gate)
-            fs = 4;
-        if (fs == 1) {
-            fe += (int32_t)ENV_LIN[p[P_FE_ATK] & 127];
-            if (fe >= (1 << 24)) { fe = 1 << 24; fs = 2; }
-        } else if (fs == 2) {
-            fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, ENV_EXP[p[P_FE_DEC] & 127]) : sus;
-        } else if (fs == 4) {
-            fe -= mulq16(fe, ENV_EXP[p[P_FE_REL] & 127]);
-        }
-        fe = clamp(fe, 0, 1 << 24);
-        v->s[2] = fe;
-        v->s[3] = fs;
-        cut += ((fe >> 9) * p[P_FE_AMT]) >> 6;
-        if (v == &t->v[t->m_vi])
-            t->m_fenv = fe >= (1 << 24) ? 32767 : fe >> 9;   /* (FENV, a matrix source: mod.c) */
-    }
-    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], ic1 = v->s[0], ic2 = v->s[1];
-    int32_t fk = ANALOG_K(p[P_FLT_RES]);
-    uint32_t ft = (uint32_t)p[P_FTYPE];
-    tsvf_t flt;
-    tsvf_coef(&flt, cut, p[P_FLT_RES]);
+    /* DRIVE here, the filter and its envelope after the block (flt_run) */
+    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], d_[CTL];
     for (i = 0; i < n; i++) {
         int32_t y = 0;
         if (h->done) {
@@ -574,11 +550,11 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         y = (y * lg) >> 15;
         if (drv)
             y = softclip(((y >> 2) * (drive >> 2)) >> 11);
-        y = digital_filter(&flt, fk, ft, y, &ic1, &ic2);
-        out[i] += voice_amp(y, m, i);
+        d_[i] = y;
     }
-    v->s[0] = ic1;
-    v->s[1] = ic2;
+    RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], 0);
+    for (i = 0; i < n; i++)
+        out[i] += voice_amp(d_[i], m, i);
     *hp = hv;
 }
 

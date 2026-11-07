@@ -78,6 +78,7 @@ typedef struct {
     uint32_t age;
     uint8_t mvel;                /* mod.c: the note-on velocity (before UNISON scaling) and RAND of the note */
     int16_t mrnd;
+    int32_t fcs;                 /* flt_run (eng_digital.c): CUT's glide + 1, 0 = not filtering */
     uint8_t sl;                  /* a step slide (seq.c slide.c): 1 this voice travels, 2 and fades out, 3 and fades in */
     int32_t sfrom;               /* .. from this pitch to pitch16, sl_ph[] of the way */
 } voice_t;

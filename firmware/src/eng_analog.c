@@ -12,7 +12,10 @@
  * AGE, which is gone). All the maths of a hit's setup is done at the note (64-bit, no floats); the
  * samples need no divide. A track plays one hit at a time (voice.c trk_note_on: a drum), a restart in place fades the
  * old one's last value out over AN_DECLICK samples.
- * Knobs: E0..E6 the machine's first seven, P_LN0 its LEVEL (the eighth), P_LN1 CRUSH (params.c, engines.c). */
+ * Knobs: E0..E6 the machine's first seven, P_LN0 its LEVEL (the eighth), P_LN1 CRUSH (params.c, engines.c).
+ * The ENV page's DEC is the machine's DEC (an_dec_id, params.c page_id_an), its ATK P_ATK (analog_note_on); TONE is on no
+ * page but the snare's (the noise's), the filter does that job: the value stays, a saved sound keeps it. After CRUSH the
+ * filter every machine has (flt_run, TYPE in P_FTYPE), open = not there at all. */
 
 /* CRUSH, one knob, Octatrack-style: sample-rate and bit reduction together, hard: a held sample with no smoothing, so
  * the aliasing stays. At the top: 2^(CRUSH_RATE / 10) = ~40 x fewer samples, a step of 2^CRUSH_BITS (~5 bits). Tune here */
@@ -23,14 +26,14 @@ enum { AN_KICK, AN_SNARE, AN_TOM, AN_RIM, AN_CLAP, AN_COW, AN_HAT, AN_CYM, AN_N 
 static const char *const N_AMACH[AN_N] = {"KICK", "SNARE", "TOM", "RIM", "CLAP", "COWB", "HAT", "CYM"};
 /* each machine's eight knobs (the spec's MACH table) and their defaults; the eighth (LEVEL) is P_LN0 */
 static const char *const AN_LABEL[AN_N][8] = {
-    {"TUNE", "DECAY", "CLICK", "TONE", "SWEEP", "S.TIM", "DRIVE", "LEVEL"},
-    {"TUNE", "TONE", "SNAP", "DECAY", "BODY", "B.DEC", "DRIVE", "LEVEL"},
-    {"TUNE", "DECAY", "SWEEP", "CLICK", "TONE", "NOISE", "DRIVE", "LEVEL"},
-    {"TUNE", "DECAY", "TONE", "CLICK", "RATIO", "Q", "DRIVE", "LEVEL"},
-    {"TUNE", "DECAY", "SPRD", "TONE", "BURST", "ROOM", "DRIVE", "LEVEL"},
-    {"TUNE", "DECAY", "TONE", "CLICK", "DETUN", "Q", "DRIVE", "LEVEL"},
-    {"TUNE", "DECAY", "TONE", "METAL", "HPF", "SNAP", "DRIVE", "LEVEL"},
-    {"TUNE", "DECAY", "TONE", "METAL", "SHIM", "BODY", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "CLICK", "TONE", "SWEEP", "S.TIM", "DRIVE", "LEVEL"},
+    {"TUNE", "TONE", "SNAP", "DEC", "BODY", "B.DEC", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "SWEEP", "CLICK", "TONE", "NOISE", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "TONE", "CLICK", "RATIO", "Q", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "SPRD", "TONE", "BURST", "ROOM", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "TONE", "CLICK", "DETUN", "Q", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "TONE", "METAL", "HPF", "SNAP", "DRIVE", "LEVEL"},
+    {"TUNE", "DEC", "TONE", "METAL", "SHIM", "BODY", "DRIVE", "LEVEL"},
 };
 static const uint8_t AN_DEF[AN_N][8] = {
     {55, 70, 45, 80, 50, 40, 15, 110}, {64, 70, 80, 60, 80, 60, 20, 105}, {50, 64, 20, 30, 90, 20, 10, 105},
@@ -41,6 +44,8 @@ static const uint8_t AN_DEF[AN_N][8] = {
  * 10..19 dB under its kick, its master compressor evens that out; these put each at about its FM machine's level.
  * Only the level: the sound (its drive) is the prototype's. 4096 for all = the prototype's own balance */
 static const uint16_t AN_TRIM[AN_N] = {4096, 4096, 4096, 5120, 12800, 5120, 36000, 18400};
+/* the knob number of each machine's DEC, and of a TONE the filter has replaced (0: none, the snare keeps its own) */
+static const uint8_t AN_DEC_K[AN_N] = {1, 3, 1, 1, 1, 1, 1, 1}, AN_TONE_K[AN_N] = {3, 0, 4, 2, 3, 2, 2, 2};
 #define AN_NOTE 60                    /* the note a machine sounds at its TUNE; the keys play it up and down */
 
 static const preset_t ANALOG_PRESETS[AN_N] = {             /* AN_DEF's first seven, MACH (LEVEL, CRUSH: machine_defaults) */
@@ -290,6 +295,7 @@ typedef struct {
     uint32_t gq, gqi, gi;        /* .. its step (Q16), 2^32 / step, how far the hold moves a sample (Q16) */
     uint32_t cp;                 /* .. the hold's place (at 65536: take a new sample) */
     int32_t ch;                  /* .. the sample held */
+    uint32_t atg, ati;           /* CLAP's ATK (its bursts have no attack of their own): a gain Q30, its step; 0 none */
 } an_v_t;
 static an_v_t an_v[NTRK][2] __attribute__((section(".pool")));   /* (a track plays one, the other fading out) */
 static struct { int32_t rng; } an_t[NTRK];
@@ -470,7 +476,32 @@ static void analog_note_on(track_t *t, voice_t *v)
     h->pitch16 = v->pitch16;
     pf = an_exp2(((v->pitch16 - AN_NOTE * 16) << 16) / 192);   /* the key played */
     AN_VOICE[h->mach](h, P, pf, AQ(1.0));
-    v->s[0] = (int32_t)vi;
+    v->s[0] = v->s[1] = 0;                            /* the filter (flt_run), each hit afresh */
+    v->fcs = 0;
+    v->s[2] = t->p[P_FE_ATK] ? 0 : 1 << 24;           /* the filter envelope */
+    v->s[3] = t->p[P_FE_ATK] ? 1 : 2;
+    i = (uint32_t)clamp(t->p[P_ATK], 0, 127);
+    if (i) {                                          /* ATK (as an FM drum's times): every part rises that long, then decays */
+        uint32_t na = (((uint32_t)1 << 24) / ENV_LIN[i]) * CTL, j;
+        for (j = 0; j < 3u; j++) {
+            an_env_t *e = &h->e[j];
+            if (e->v && e->na && na > e->na) {
+                e->step = (int32_t)(((int64_t)e->step * e->na) / na);
+                e->na = na;
+            }
+        }
+        if (h->mach == AN_CLAP) {
+            h->ati = (1u << 30) / na;
+            h->atg = h->ati ? h->ati : 1u;
+        }
+    }
+}
+/* the machine's main part's level, Q15: its ENV for the ENV DEST (voice.c) */
+static int32_t an_env_q15(track_t *t, voice_t *v)
+{
+    const an_v_t *h = an_of(t, v);
+    uint32_t e = h ? h->e[0].v >> 13 : 0;
+    return e > 32767u ? 32767 : (int32_t)e;
 }
 
 static int analog_done(track_t *t, voice_t *v)
@@ -509,7 +540,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     an_v_t *hp = an_of(t, v), hv, *h = &hv;           /* (the block on a copy: out[] can't alias it, it stays in registers) */
     const int16_t *p = t->p;
     uint32_t i, k, inc[6], q, qi, ci, cr;
-    int32_t gain, kk, ninv, velg = v->vel * 258, trim;
+    int32_t gain, kk, ninv, velg = v->vel * 258, trim, d_[CTL], dc;
     int64_t g, dr, pr;
     if (!hp)
         return;
@@ -621,14 +652,35 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         } else {
             h->cp = 65536u;                           /* (turned on: takes a sample at once) */
         }
-        y = mulq15(y, velg);
+        if (h->atg) {                                 /* CLAP's ATK */
+            y = (int32_t)(((int64_t)y * (int32_t)(h->atg >> 15)) >> 15);
+            h->atg += h->ati;
+            if (h->atg >= 1u << 30)
+                h->atg = 0;
+        }
+        d_[i] = y;
+    }
+    /* the filter, then the rest. Filtering, AN_TRIM goes before it (so quiet machines ring and growl alike): what's kept for a
+     * restart stays as before the trim */
+    k = (uint32_t)AN_TRIM[h->mach % AN_N];
+    dc = h->dc;
+    if (RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], (int32_t)k)) {
+        trim = VOICE_FS;
+        dc = (int32_t)(((int64_t)dc * (int32_t)k) >> 12);
+    } else {
+        k = 0;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t y = mulq15(d_[i], velg);
         h->last = y;
         if (h->dcn) {                                 /* the old hit's last value, fading out */
-            y += (h->dc * h->dcn) >> 6;                   /* (/ AN_DECLICK) */
+            y += (dc * h->dcn) >> 6;                      /* (/ AN_DECLICK) */
             h->dcn--;
         }
         out[i] += (int32_t)(((int64_t)mulq15(y, amp_at(m, i)) * trim) >> 15);   /* (voice_amp, with AN_TRIM) */
     }
+    if (k)
+        h->last = (h->last << 8) / (int32_t)(k >> 4);
     *hp = hv;
 }
 

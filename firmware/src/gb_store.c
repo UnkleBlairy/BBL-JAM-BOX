@@ -222,6 +222,29 @@ static void gb_store_poll(void)
 }
 
 #define GB_SN_MARK 0x5A
+/* P_LN4's stored value, a byte no sound uses (an old sound holds 127): saved since every machine has one filter. An older
+ * sound: its TYPE (0 LP, 1 BP, 2 HP) as the blend; an 808's filter and ENV did nothing then, whatever they held: open */
+#define GB_FLT_MARK 90
+static void gb_flt_old(int16_t *o, uint32_t eng)
+{
+    if (o[P_LN4] == GB_FLT_MARK)
+        return;
+    if (eng != ENGI_MONO && !(eng == ENGI_DIGITAL && o[P_E7] % 6 == 0))
+        o[P_FTYPE] = o[P_FTYPE] == 1 ? 64 : o[P_FTYPE] == 2 ? 127 : 0;
+    if (eng == ENGI_ANALOG) {
+        static const uint8_t DEAD[] = {P_ATK, P_FLT_RES, P_FTYPE, P_FE_AMT, P_FLT_KTR, P_ED_FLT, P_ED_PIT, P_LD_FLT};
+        uint32_t i, j;
+        for (i = 0; i < sizeof DEAD; i++)
+            o[DEAD[i]] = 0;
+        o[P_FLT_CUT] = 127;
+        for (j = P_M1SRC; j <= P_M4SRC; j += 3u) {    /* (a matrix slot aimed at them moved nothing) */
+            int32_t d = o[j + 1u];
+            uint32_t id = d >= MD_X0 && d < MD_N ? MDX[d - MD_X0] : 0xFFu;
+            if (d == MD_CUT || id == P_ATK || id == P_FLT_RES || id == P_FE_AMT || (id >= P_FE_ATK && id <= P_FE_REL))
+                o[j + 1u] = 0;
+        }
+    }
+}
 static void gb_snd_take(gb_snd_t *s, const track_t *t)
 {
     uint32_t i;
@@ -233,6 +256,7 @@ static void gb_snd_take(gb_snd_t *s, const track_t *t)
      * a sound saved before holds -64 or -63 there */
     i = (uint32_t)(t - trk) % NTRK;
     s->p[P_MUTE] = GB_SN_MARK;
+    s->p[P_LN4] = (int8_t)(GB_FLT_MARK - 64);
     s->p[P_SLEN] = (int8_t)(lastc[i] > 4u ? 4u : lastc[i]);
     s->p[P_SDIV] = (int8_t)lastn[i][0];
     s->p[P_SSWING] = (int8_t)lastn[i][1];
@@ -249,6 +273,7 @@ static void gb_snd_put(const gb_snd_t *s, track_t *t)
     for (i = 0; i < np; i++)
         in[i] = (int16_t)(s->p[i] + 64);
     params_by_count(out, in, np, def);
+    gb_flt_old(out, s->used == 2u ? ENGI_ANALOG : s->used == 3u ? ENGI_SAMPLER : s->used == 4u ? ENGI_MONO : ENGI_DIGITAL);
     xf_leave(trk_index(t));
     motion_restore(t);                                   /* (the locks playing put back first: motion_rebase) */
     fm1_irq_off();                                       /* (the ISR sees the old engine or the new one, never a mix) */
@@ -599,6 +624,7 @@ static uint32_t jam_make(uint8_t *out)                  /* the stream: its lengt
     for (k = 0; k < NTRK; k++) {
         const track_t *t = &trk[k];
         jam_w8(&w, t->eng_req);
+        trk[k].p[P_LN4] = GB_FLT_MARK;                   /* (gb_flt_old) */
         jam_w(&w, t->p, sizeof t->p);
         for (i = n = 0; i < NSTEP; i++)
             n += (uint32_t)jam_step_used(&t->step[i]);
@@ -734,6 +760,7 @@ static int jam_apply(uint8_t *in, uint32_t len)
         for (i = 0; i < P_COUNT; i++)
             def[i] = t->p[i];
         params_by_count(out, in, np > P_COUNT ? P_COUNT : np, def);
+        gb_flt_old(out, eng);
         fm1_irq_off();                                   /* (the ISR sees the old engine or the new one, never a mix) */
         t->eng_req = (uint8_t)(eng < NENGINES ? eng : t->eng_req);
         t->p[P_E7] = out[P_E7];
