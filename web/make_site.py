@@ -64,6 +64,14 @@ def main(pkg, version, out):
         if html.count(mark) != 1:
             raise SystemExit(f"index_pkg.html must contain {mark} once; update make_site.py")
     html = html.replace("/*LIB*/", lib).replace("/*META*/", meta)
+    model = product.split("_")[0]
+    if model != "FM-1":                             # (an SMK build's page: its model's name, no way back to the FM-1's V15)
+        for a, b in (("const t = (k) => TEXT[lang][k];", f'const t = (k) => TEXT[lang][k].replace(/FM-1/g, "{model}");'),
+                     ('<details class="pop c1">', '<details class="pop c1" hidden>'),
+                     ("/^FM-1_9\\d\\d$/", f"/^{model}_9\\d\\d$/")):
+            if html.count(a) != 1:
+                raise SystemExit(f"index_pkg.html: {a!r} must be there once; update make_site.py")
+            html = html.replace(a, b)
     inst, fw = out / "webapp" / "installer", out / "firmware"
     for d in (inst, fw):
         d.mkdir(parents=True, exist_ok=True)
@@ -73,7 +81,9 @@ def main(pkg, version, out):
     smp = (HERE / "samples.html").read_text(encoding="utf-8")   # the sample uploader (webapp/samples/)
     if smp.count("/*LIB*/") != 1:
         raise SystemExit("samples.html must contain /*LIB*/ once; update make_site.py")
-    smp = smp.replace("/*LIB*/", "\n".join(strip_module((HERE / f).read_text(encoding="utf-8"))
+    if model != "FM-1":
+        smp = smp.replace("FM-1", model)
+    smp = smp.replace("/*LIB*/", "\n".join(strip_module((HERE / f).read_text(encoding="utf-8")).replace("FM-1", model if f != "fm1ota.js" else "FM-1")
                                            for f in ("smpimg.js", "fm1ota.js", "fm1smp.js", "smpui.js")))
     smp = inline_look(smp, "samples.html")
     (out / "webapp" / "samples").mkdir(parents=True, exist_ok=True)
