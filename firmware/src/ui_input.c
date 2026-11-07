@@ -239,6 +239,8 @@ static uint32_t tm_poll(uint32_t pressed)
     uint32_t i, held = 0, ok = FELUCCA_SIMPLE && !ui.confirm && !ui.uboot && !gbsv_keys_on();
     for (i = 0; ok && i < 3u; i++)
         held |= ((fm1_in.buttons >> panel.btn[TM_BTN[i]]) & 1u) << i;
+    if (fxl_sel)                                        /* (the FX track: only LFO picks; ENV, FILTER are pages) */
+        held &= 1u;
     for (i = 0; i < 3u; i++) {
         uint32_t m = 1u << i;
         if ((held & m) && !(was & m)) {                 /* pressed (picking for another source: just its page) */
@@ -256,6 +258,7 @@ static uint32_t tm_poll(uint32_t pressed)
             if ((int32_t)(fm1_ms - t0[i]) >= (int32_t)TM_MS) {   /* (signed: t0 is | 1, it can be 1 ms ahead) */
                 tm_dn = (uint8_t)(i + 1u);
                 tm_k = 0xFFu;
+                tm_fxc = !song.g[G_F1DEST] ? 0u : !song.g[G_F2DEST] ? 1u : tm_fxn;   /* (FX track: a free LFO, else in turn) */
                 eat |= (uint8_t)m;
                 ui.force = 1;
             }
@@ -304,6 +307,14 @@ static void tm_turn(uint32_t k, int32_t s)
     if (!d)                                             /* (MACH, the SEQ / ARP / CLOCK knobs: nothing) */
         return;
     if (fxl_sel) {                                      /* the FX track: its LFO's DEST and AMT */
+        if (tm_k == 0xFFu) {                            /* the pick: a knob an LFO already has = that LFO's AMT; else this one, the other next */
+            if (song.g[G_F1DEST] == (int16_t)d)
+                tm_fxc = 0;
+            else if (song.g[G_F2DEST] == (int16_t)d)
+                tm_fxc = 1;
+            else
+                tm_fxn = (uint8_t)!tm_fxc;
+        }
         if (*tm_fxd() != (int16_t)d) {
             *tm_fxa() = 0;
             *tm_fxd() = (int16_t)d;
@@ -692,7 +703,7 @@ static uint32_t key_leds(uint32_t *br)                 /* (*br: a layer's keys t
         kit_on() ? kit_leds() | (fm1_in.notes & ~kb_layer) :
         acid_kon() ? acid_leds(br) :
                  (fm1_in.notes & ~kb_layer) | play_leds() | step_leds() | (pm_page() ? pm_leds() : 0u);
-    if (FELUCCA_SIMPLE && all_sel && song.grid <= 1u) { /* ALL: the tracks that follow it lit */
+    if (FELUCCA_SIMPLE && fxl_sel && song.grid == 1u && (fm1_in.notes & key7_bit())) {   /* black key 7 held: the tracks that follow ALL lit */
         uint32_t k;
         c &= ~trk_keys(0);
         for (k = 0; k < 27u; k++)
@@ -1474,12 +1485,8 @@ static void sgrid_keys(uint32_t pressed)
                 ui.force = 1;
                 continue;
             }
-            if (all_sel && p < NTRK && !kb_octup)       /* (ALL: the track in or out, seq.c) */
+            if (fxl_sel && p < NTRK && !kb_octup && (fm1_in.notes & key7_bit()))   /* (black key 7 held: in or out of ALL, seq.c) */
                 continue;
-            if (all_sel && p == NTRK && !kb_octup) {    /* black key 7: the FX track's own side */
-                all_set(0);
-                continue;
-            }
             if (p <= NTRK && !kb_octup) {               /* (OCT+ held: the track keys are the mutes, seq.c) */
                 gbs_off = gbs_kept = 0;                 /* (the steps held were the other track's) */
                 fxt_set(p == NTRK);                     /* black key 7: the FX track */
@@ -2155,6 +2162,7 @@ static int page_tap(uint32_t b)
         if (t_fx && (int32_t)(fm1_ms - t_fx) < (int32_t)SEQ_DBL_MS && !ui.home && cur_page()->fam == FAM_FX) {
             t_fx = 0;
             fxt_set(1);                                 /* (SENDS isn't the FX track's: its first FX page, DELAY) */
+            fxt_visit = 1;
             ui.fam_last[FAM_FX] = ui.page;
             ui.force = 1;
             return 0;
@@ -2163,11 +2171,11 @@ static int page_tap(uint32_t b)
     }
     for (f = FAM_HOME + 1u; f < FAM_COUNT; f++)        /* (GLO SEQ SAVE ..: HOME is ui_input's, home_tap) */
         if (FAM_BTN[f] == b && b != B_HOME) {
-            if (FELUCCA_SIMPLE && f != FAM_SAVE && !page_visible(page_first(f))) {   /* the other side's button: */
-                if (all_sel)                            /* (ALL: its own side first: LFO, GLO) */
-                    all_set(0);
-                if (!page_visible(page_first(f)))
-                    fxt_set(!fxl_sel);                  /* .. GLO on a track = the FX track's PERF, OSC / ARP there = a track's */
+            if (FELUCCA_SIMPLE && f != FAM_SAVE && (!page_visible(page_first(f)) ||
+                (fxl_sel && fxt_visit && (f == FAM_EDIT || f == FAM_ENV || f == FAM_FLT || f == FAM_LFO)))) {   /* the other side's button: */
+                uint32_t to = !fxl_sel;
+                fxt_set(to);                            /* .. GLO on a track = the FX track's PERF, OSC / ARP there = a track's */
+                fxt_visit = (uint8_t)to;                /* (a look, not the FX track picked) */
                 ui.fam_last[f] = 0;
                 ui.home = 1;                            /* (its first page, not "same button again") */
             }
@@ -2501,10 +2509,7 @@ static void ui_input(void)
         } else if (dn && ((fm1_in.buttons >> panel.btn[B_OCTDN]) & 1u)) {
             ou_used = 1;
         }
-        if (FELUCCA_SIMPLE && fxl_sel && !dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS && !ui.confirm &&
-            !gbsv_keys_on())                            /* the FX track: OCT+ tapped = its ALL side */
-            all_set(!all_sel);
-        else if (!dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS &&
+        if (!dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS &&
             !ui.confirm && !sgrid_on() && !par_on() && !acid_kon())
             song.octave += song.octave < 3 ? 1 : 0;
         else if (FELUCCA_SIMPLE && !dn && ou_dn && !ou_used && fm1_ms - ou_t0 < HINT_MS && !ui.confirm &&

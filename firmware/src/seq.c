@@ -762,6 +762,14 @@ static __attribute__((noinline)) void kb_lat(uint32_t k)
 #endif
 
 static uint8_t kb_octup, mt_used, kb_mt[27], mt_prev[NTRK];   /* (the mutes, below) */
+static uint32_t key7_bit(void)                          /* black key 7's bit in the keys */
+{
+    uint32_t k;
+    for (k = 0; k < 27u; k++)
+        if (key_black(k) && key_place(k) == NTRK)
+            return 1u << k;
+    return 0;
+}
 /* SIMPLE, the PARAM keys (song.grid 6, ui_input.c par_poll): white key 1..16 sets one of the page's four knobs of the
  * selected track, key 1 its lowest .. key 16 its highest, and plays the track's step notes (grid_chord). Recording (REC,
  * playing): the notes are recorded as ever and their step gets a lock of the value (it sounds until the next step);
@@ -1029,7 +1037,7 @@ static void keyboard_block(void)
                 mt_used = 1;
                 continue;
             }
-            if (all_sel && song.grid <= 1u && key_black(k) && key_place(k) < NTRK) {   /* ALL: the track in or out, silent */
+            if (fxl_sel && song.grid == 1u && key_black(k) && key_place(k) < NTRK && (cur & key7_bit())) {   /* black key 7 held: the track in or out of ALL, silent */
                 kb_note[k] = KB_SILENT;
                 kb_layer |= 1u << k;
                 song.g[G_A_OUT] ^= (int16_t)(1u << key_place(k));
@@ -1702,6 +1710,7 @@ static void fxl_step(uint32_t s)
     s %= FXN;
     if (!((fxl.trig >> s) & 1u))
         return;
+    fxlfo_trig();
     for (j = 0; j < FXL_NJ; j++)
         if ((fxl.lk[s] >> j) & 1u) {
             mg_ov_g[n] = (uint8_t)fxl_g(j);

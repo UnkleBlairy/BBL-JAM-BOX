@@ -374,11 +374,7 @@ static uint8_t cla_st;                                /* SIMPLE, ui_input.c cla_
  * a track's (its sound, its SEQ ..), on a track the FX track's (fxt: the effects, PERF) */
 static int fxt_x(const page_t *pg)                    /* (the SEQ page is both's: the FX lane's LEN) */
 {
-    if (!fxl_sel)
-        return pg->fxt != 0u;
-    if (pg->fxt)                                        /* (ALL's only on its side, the FX track's on theirs) */
-        return (pg->fxt == 2u) != (all_sel != 0u);
-    return (pg->scope == SC_TRACK || pg->scope == SC_ENGINE) && pg->graph != GR_GBSEQ;
+    return fxl_sel ? (pg->scope == SC_TRACK || pg->scope == SC_ENGINE) && pg->graph != GR_GBSEQ : pg->fxt != 0u;
 }
 static int page_visible(uint32_t i)
 {
@@ -643,7 +639,8 @@ static const uint8_t TM_SRC[3] = {MS_LFO, MS_ENV, MS_FENV};
 static int16_t *tm_slot(track_t *t) { return &t->p[P_M1SRC + 3u * ((tm_dn - 1u) % 3u)]; }   /* SRC DST AMT */
 /* SIMPLE, the FX track (fxl_sel): FILTER / ENV / LFO (left to right) pick for its LFO 1 / 2 / 3, their DEST (N_FXDST)
  * and AMT */
-static uint32_t tm_fxk(void) { return 2u - (tm_dn - 1u) % 3u; }   /* (tm_dn: 1 LFO, 2 ENV, 3 FILTER) */
+static uint8_t tm_fxc, tm_fxn;                         /* the LFO this pick sets (ui_input.c tm_poll); the next one when both are in use */
+static uint32_t tm_fxk(void) { return tm_fxc; }
 static int16_t *tm_fxd(void) { return &song.g[FXL_ID[tm_fxk()][2]]; }
 static int16_t *tm_fxa(void) { return &song.g[FXL_ID[tm_fxk()][3]]; }
 static uint32_t tm_fxmd(const page_t *pg, uint32_t k)   /* KNOB k of page pg as an FX LFO's DEST, 0: none */
@@ -1767,13 +1764,13 @@ static const param_desc_t *home_param(uint32_t k, int16_t **vp)
 /* SIMPLE: the FX track selected (on 1) or a track: a page that is not the other's goes to its family's first that is
  * (the FX button's SENDS <-> DELAY, LFO <-> LFO 1 ..; none: the page stays, the FX track's X) */
 static uint8_t side_page[2];                  /* SIMPLE: the page each side (a track, the FX track) was last on */
+static uint8_t fxt_visit;                     /* SIMPLE: on the FX track for a look (GLO, FX twice on a track): OSC ENV FILTER LFO go back to the track, not to ALL's white pages */
 static void fxt_set(uint32_t on)
 {
+    fxt_visit = 0;
     if (fxl_sel == (uint8_t)on)
         return;
     side_page[fxl_sel] = ui.page;
-    if (!on)
-        all_sel = 0;                                   /* (back to the FX track: its own side) */
     if (on && ui.sgrid == 4u)                          /* (ACID is a track's: the FX track's SEQ mode) */
         ui.sgrid = 1;
     fxl_sel = (uint8_t)on;
@@ -1783,27 +1780,6 @@ static void fxt_set(uint32_t on)
             i = side_page[on];
         if (!page_visible(i) || (PAGES[i].graph == GR_PERF && ui.sgrid == 1u))   /* (PERF would end SEQ mode) */
             i = page_first(on ? FAM_FX : FAM_EDIT);
-        ui.page = (uint8_t)i;
-        page_entered();
-    }
-    ui.force = 1;
-}
-/* SIMPLE: the FX track's ALL side on or off (OCT+ tapped there): the same button's page on the other side */
-static void all_set(uint32_t on)
-{
-    static uint8_t last[2];
-    if (!fxl_sel || all_sel == (uint8_t)on)
-        return;
-    last[all_sel] = ui.page;
-    if (on && ui.sgrid >= 2u)                          /* (ALL's black keys: KEY and SEQ mode only) */
-        ui.sgrid = 1;
-    all_sel = (uint8_t)on;
-    if (!ui.home && !page_visible(ui.page)) {
-        uint32_t i = page_first(PAGES[ui.page].fam);
-        if (!page_visible(i))
-            i = last[on];
-        if (!page_visible(i))
-            i = page_first(on ? FAM_EDIT : FAM_FX);
         ui.page = (uint8_t)i;
         page_entered();
     }

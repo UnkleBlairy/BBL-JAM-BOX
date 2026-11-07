@@ -685,6 +685,10 @@ static uint32_t jam_make(uint8_t *out)                  /* the stream: its lengt
                 jam_w(&w, fxa[k], sizeof fxa[k]);
             }
     }
+    if (!w.bad) {                                        /* the FX LFOs' settings */
+        jam_w16(&w, G_F2FREE - G_F1SYNC + 1u);
+        jam_w(&w, &song.g[G_F1SYNC], (G_F2FREE - G_F1SYNC + 1u) * sizeof song.g[0]);
+    }
     return w.n;
 }
 
@@ -855,6 +859,16 @@ static int jam_apply(uint8_t *in, uint32_t len)
                 if (jam_r(&r, ov, sizeof ov) && at < FXN)
                     memcpy(fxa[at], ov, sizeof ov);
             }
+        }
+    }
+    for (i = G_F1SYNC; i <= G_F2FREE; i++)
+        song.g[i] = GP[i].def;
+    if (!r.bad && r.n + 2u <= r.cap) {                   /* the FX LFOs' settings */
+        sz = jam_r16(&r);
+        if (sz == G_F2FREE - G_F1SYNC + 1u) {
+            jam_r(&r, &song.g[G_F1SYNC], sz * sizeof song.g[0]);
+            for (i = G_F1SYNC; i <= G_F2FREE; i++)
+                song.g[i] = (int16_t)clamp(song.g[i], GP[i].min, GP[i].max);
         }
     }
     for (k = 0; k < NTRK; k++) {                         /* (the first try's SKIP ACCENT SCALE ROOT: gone) */

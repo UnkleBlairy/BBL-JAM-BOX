@@ -120,6 +120,9 @@ enum {                          /* global parameters */
     G_A_PIT, G_A_TYP, G_A_FM, G_A_DRV, G_A_CRS, G_A_ATK, G_A_DEC, G_A_CUT, G_A_RES, G_A_FTP, G_A_AMT, G_A_FAT, G_A_FDC,
     G_A_DLY, G_A_REV,
     G_A_OUT,                        /* the tracks left out (bit n: track n) */
+    /* SIMPLE, the FX track's two LFOs' settings (mod.c fxlfo_*; G_F3* no longer play) */
+    G_F1SYNC, G_F1TRIG, G_F1POL, G_F1FADE, G_F1FREE,
+    G_F2SYNC, G_F2TRIG, G_F2POL, G_F2FADE, G_F2FREE,
     G_COUNT
 };
 

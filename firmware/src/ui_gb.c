@@ -126,7 +126,9 @@ static uint32_t gb_page_icon(const page_t *pg, uint32_t mach)
         return IC_VERB;
     if (str_eq(pg->title, "SENDS"))
         return IC_DELAY;
-    if (pg->id[0] == G_F1RATE || pg->id[0] == G_F2RATE || pg->id[0] == G_F3RATE)   /* the FX track's LFOs: the wave (DOWN: SAW's) */
+    if (pg->id[0] == G_F1SYNC || pg->id[0] == G_F2SYNC)  /* (their settings: the wave too) */
+        return IC_SINE + (uint32_t)(song.g[pg->id[0] == G_F1SYNC ? G_F1WAVE : G_F2WAVE] % 6 < 3 ? song.g[pg->id[0] == G_F1SYNC ? G_F1WAVE : G_F2WAVE] % 6 : song.g[pg->id[0] == G_F1SYNC ? G_F1WAVE : G_F2WAVE] % 6 - 1);
+    if (pg->id[0] == G_F1RATE || pg->id[0] == G_F2RATE)   /* the FX track's LFOs: the wave (DOWN: SAW's) */
         return IC_SINE + (uint32_t)(song.g[pg->id[1]] % 6 < 3 ? song.g[pg->id[1]] % 6 : song.g[pg->id[1]] % 6 - 1);
     if (str_eq(pg->title, "AMP"))
         return IC_NONE;
@@ -340,14 +342,14 @@ static void gb_fill(gb_view_t *v)
     if (par_on() && par_id != 0xFFu)
         str_cpy(v->pname, (par_id < P_COUNT ? track_desc(TSEL, par_id) : motion_desc(TSEL, par_id))->label, sizeof v->pname);
     v->fx = fxl_sel;
-    v->all = all_sel;
-    v->aout = (uint8_t)(all_sel ? song.g[G_A_OUT] : 0);
+    v->all = !ui.home && pg->fxt == 2u;              /* (ALL's pages: white) */
+    v->aout = (uint8_t)(fxl_sel ? song.g[G_A_OUT] : 0);
     for (k = 0; k < NTRK; k++)
         v->tm[k] = (uint8_t)gb_mach(k);
     v->mach = v->tm[song.sel % NTRK];
     v->picon = v->fx ? IC_NONE : MACHINES[v->mach % NMACH].icon;
     v->an = (uint8_t)(!v->fx && MACHINES[v->mach % NMACH].engine == ENGI_ANALOG);
-    v->icon = (uint8_t)(all_sel ? IC_NONE : gb_page_icon(pg, v->mach));
+    v->icon = (uint8_t)(v->all ? IC_NONE : gb_page_icon(pg, v->mach));
     for (k = 0; k < NTRK; k++) {                  /* the track squares: a hit (~90 ms), a mute */
         uint32_t h = trk_hit_ms[k];
         if (h && fm1_ms - h < 90u)
@@ -387,6 +389,7 @@ static void gb_fill(gb_view_t *v)
     v->npages = (uint8_t)n;
     if (gbsv || gbsv_t) {                         /* SAVE? / LOAD?, or what was saved / loaded, flashing */
         v->sv = gbsv ? gbsv : 1u;
+        v->all = 0;
         if (gbsv_t) {
             v->flash = (uint8_t)((uint32_t)clamp((int32_t)(fm1_ms - gbsv_t), 0, 99999) / 150u & 1u ? 2u : 1u);
             memcpy(v->msg, gbsv_msg, sizeof v->msg);
@@ -986,7 +989,7 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
         cv_rect(8 + v->wa, y0 - 2, 3, 1, c);
         cv_rect(8 + v->wb - 2, y0 - 2, 3, 1, c);
     }
-    const char *nm = v->all ? "ALL" : v->fx ? "FX" : MACHINES[v->mach % NMACH].pill;
+    const char *nm = v->fx ? "FX" : MACHINES[v->mach % NMACH].pill;
     int32_t pw = (text_w(&AF_M, nm) + 17 + (v->picon ? 20 : 0)) & ~1;
     {                                                             /* what the keys are: left of the pill */
         static const char *const KM[6] = {"", "SEQ", "PARAM", "KEY", "LOCKS", "ACID"};
@@ -1116,9 +1119,9 @@ static void gb_overlay(const gb_view_t *v, uint16_t bgc, int direct)
     gb_ovr(0, 240 - f[3], GB_BRD, f[3], GB_W, direct);
     for (k = 0; !v->ban && k < NTRK; k++) {     /* (not under a banner) */
         uint32_t x = 62u + k * 20u, y = 214u, e = k == v->sel ? 3u : 1u, m = (v->tmute >> k) & 1u;
-        uint16_t in = (v->thit >> k) & 1u ? GB_W : m ? 0u : gb_col[k];
-        if (v->all)                                /* (ALL: the real colours on the inverted picture; left out = black) */
-            in = (uint16_t)~((v->aout >> k) & 1u ? 0u : (v->thit >> k) & 1u ? GB_W : m ? GB_RGB(120, 120, 120) : gb_col[k]);
+        uint16_t in = (v->aout >> k) & 1u ? 0u : (v->thit >> k) & 1u ? GB_W : m ? (v->all ? GB_RGB(120, 120, 120) : 0u) : gb_col[k];
+        if (v->all)                                /* (white pages: the real colours on the inverted picture) */
+            in = (uint16_t)~in;
         gb_ovr(x, y, 16, 16, GB_W, direct);
         gb_ovr(x + e, y + e, 16 - 2u * e, 16 - 2u * e, in, direct);
         if (m)

@@ -181,12 +181,12 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
 
 /* before a part's block (fx.c mix_part): the per-track offsets, the per-block destinations into t->p.
  * 0 = no slot active (then nothing changed) */
-/* SIMPLE, ALL (the FX track's flip side; ui.c all_set): G_A_* add the same offset to every track's knob, so the tracks keep
+/* SIMPLE, ALL (the FX track's white pages): G_A_* add the same offset to every track's knob, so the tracks keep
  * their own values and differences. Laid on and taken off as the slots are (mod_end): nothing saved sees them. A track
  * in G_A_OUT is left alone. all_now: the values with the FX lane's locks and the FX LFOs on (they are laid over only after
  * the tracks have played, mod_g_begin: so a block late). PITCH is in semitones (voice.c), the rest: 64 = the whole range */
 #define NALL (G_A_REV - G_A_PIT + 1u)
-static uint8_t all_sel;                                 /* the FX track is showing its ALL side (ui.c) */
+static uint8_t fxl_sel;                                 /* the FX track is selected (ui.c) */
 static int16_t all_now[NALL];
 static uint8_t all_any, all_out;                        /* an offset is on; the tracks left out */
 #define ALL_IN(t) (all_any && !((all_out >> ((uint32_t)((t) - trk) % NTRK)) & 1u))
@@ -351,20 +351,42 @@ static const uint8_t FXD_G[NELEM(N_FXDST)] = {0xFFu, G_AMP, G_MIDI, G_SYNC, G_CR
                                               G_DCOLOR, G_RSIZE, G_RDAMP, G_RTYPE, 0xFFu, 0xFFu, 0xFFu, 0xFFu, G_PAN, G_DMIX,
                                               G_A_PIT, G_A_TYP, G_A_FM, G_A_DRV, G_A_CRS, G_A_ATK, G_A_DEC, G_A_CUT, G_A_RES,
                                               G_A_FTP, G_A_AMT, G_A_FAT, G_A_FDC, G_A_DLY, G_A_REV};
-static struct { uint32_t ph, rnd; } fxlfo[3];
+#define NFXL 2u                                         /* (G_F3*: an old save's third LFO, not played) */
+static const uint8_t FXL_SET[NFXL][5] = {{G_F1SYNC, G_F1TRIG, G_F1POL, G_F1FADE, G_F1FREE},
+                                         {G_F2SYNC, G_F2TRIG, G_F2POL, G_F2FADE, G_F2FREE}};   /* SYNC TRIG POL FADE, free RATE */
+static struct { uint32_t ph, rnd; int32_t fade; } fxlfo[NFXL];
 static uint32_t fxlfo_seed = 0x6C8E9CF5u;
 static int32_t fxs_gain[4] = {32767, 32767, 32767, 32767};   /* this block's: the delay's sends, the reverb's, the
                                                                  * delay's output, the reverb's (Q15) */
-static void fxlfo_reset(void) { fxlfo[0].ph = fxlfo[1].ph = fxlfo[2].ph = 0; }
+static void fxlfo_reset(void)
+{
+    fxlfo[0].ph = fxlfo[1].ph = 0;
+    fxlfo[0].fade = fxlfo[1].fade = 0;                  /* (FADE: in again from here) */
+}
+static void fxlfo_trig(void)                            /* an FX lane trig: the LFOs set to TRIG start again (seq.c) */
+{
+    uint32_t k;
+    for (k = 0; k < NFXL; k++)
+        if (song.g[FXL_SET[k][1]]) {
+            fxlfo[k].ph = 0;
+            fxlfo[k].rnd = 0;                           /* (S&H: a new value) */
+            fxlfo[k].fade = 0;
+        }
+}
 static uint32_t div_samples(uint32_t div);              /* (fx.c) */
 static int32_t fxlfo_block(uint32_t k, uint32_t n)      /* LFO k a block of n on: its value, 0..32767 */
 {
-    uint32_t cyc = div_samples(LSYNC_DIV[1u + (uint32_t)song.g[FXL_ID[k][0]] % NELEM(N_FXRATE)]), q, r, old, ph;
-    cyc = cyc ? cyc : 1u;
-    q = 0xFFFFFFFFu / cyc;
-    r = 0xFFFFFFFFu % cyc;
-    old = fxlfo[k].ph;
-    ph = fxlfo[k].ph = old + q * n + (r * n + n) / cyc;
+    uint32_t old = fxlfo[k].ph, ph;
+    if (song.g[FXL_SET[k][0]]) {                        /* SYNC OFF: as a track's free LFO */
+        ph = old + LFO_INC[song.g[FXL_SET[k][4]] & 127];
+    } else {
+        uint32_t cyc = div_samples(LSYNC_DIV[1u + (uint32_t)song.g[FXL_ID[k][0]] % NELEM(N_FXRATE)]), q, r;
+        cyc = cyc ? cyc : 1u;
+        q = 0xFFFFFFFFu / cyc;
+        r = 0xFFFFFFFFu % cyc;
+        ph = old + q * n + (r * n + n) / cyc;
+    }
+    fxlfo[k].ph = ph;
     if (ph < old || !fxlfo[k].rnd) {                    /* a new cycle: S&H's next value */
         fxlfo_seed ^= fxlfo_seed << 13;
         fxlfo_seed ^= fxlfo_seed >> 17;
@@ -387,6 +409,18 @@ static int32_t fxlfo_block(uint32_t k, uint32_t n)      /* LFO k a block of n on
     }
 }
 
+static int32_t fxlfo_val(uint32_t k, uint32_t n)        /* .. with POL and FADE: UNI 0..32767, BI -32767..32767 */
+{
+    int32_t v = fxlfo_block(k, n), f = song.g[FXL_SET[k][3]];
+    if (song.g[FXL_SET[k][2]])
+        v = 2 * v - 32767;
+    if (fxlfo[k].fade < 32767) {
+        int32_t step = (int32_t)(ENV_LIN[f & 127] >> 9);
+        fxlfo[k].fade = f ? clamp(fxlfo[k].fade + (step ? step : 1), 0, 32767) : 32767;
+    }
+    return fxlfo[k].fade < 32767 ? mulq15(v, fxlfo[k].fade) : v;
+}
+
 static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
 {
     int32_t off[MG_N];
@@ -400,8 +434,8 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
         mg_n++;
     }
     fxs_gain[0] = fxs_gain[1] = fxs_gain[2] = fxs_gain[3] = 32767;
-    for (k = 0; k < 3u; k++) {                          /* the FX track's LFOs */
-        int32_t v = fxlfo_block(k, nb), a;
+    for (k = 0; k < NFXL; k++) {                        /* the FX track's LFOs */
+        int32_t v = fxlfo_val(k, nb), a;
         uint32_t d = (uint32_t)song.g[FXL_ID[k][2]], g;
         for (j = 0; j < mg_n && mg_id[j] != FXL_ID[k][3]; j++)
             ;

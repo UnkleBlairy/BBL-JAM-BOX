@@ -10,6 +10,9 @@ static const uint8_t LSYNC_DIV[11] = {0, 9, 8, 7, 6, 0, 1, 4, 2, 5, 3};
  * knob's value (AMT < 0 the other way); their DESTs, the master's (FXD_G: the global each moves; D.SND R.SND scale
  * every track's sends, 0xFF) */
 static const char *const N_FXRATE[] = {"4BAR", "2BAR", "1/1", "1/2", "1/4", "1/8", "8T", "1/16", "16T", "1/32"};
+static const char *const N_FXSYNC[] = {"ON", "OFF"};   /* (0: as they always were) */
+static const char *const N_FXTRIG[] = {"FREE", "TRIG"};
+static const char *const N_FXPOL[] = {"UNI", "BI"};
 static const char *const N_FXWAVE[] = {"SIN", "TRI", "UP", "DOWN", "SQR", "S&H"};
 static const char *const N_FXDST[] = {"OFF", "AMP", "DJ", "C.MIX", "CTUNE", "CFDBK", "CDAMP", "DTIME", "DFDBK", "DTONE",
                                       "R.CLK", "R.FBK", "R.FLT", "D.SND", "R.SND", "D.OUT", "R.OUT", "PAN", "SMEAR",
@@ -255,6 +258,10 @@ static const param_desc_t GP[G_COUNT] = {
      * stored with the project as before. (was "--": stored 0 = CH1-4, as MIDI IN always was) */
     [G_ROUTE] = PE("ROUT", N_ROUTE, 0),
     [G_INFO] = PD("DAMP", F_PCT, 0, 127, 0),               /* SIMPLE: the master COMB's damping */
+    [G_F1SYNC] = PE("SYNC", N_FXSYNC, 0), [G_F1TRIG] = PE("TRIG", N_FXTRIG, 0), [G_F1POL] = PE("POL", N_FXPOL, 0),
+    [G_F1FADE] = PD("FADE", F_TIME, 0, 127, 0), [G_F1FREE] = PD("RATE", F_LFOHZ, 0, 127, 60),
+    [G_F2SYNC] = PE("SYNC", N_FXSYNC, 0), [G_F2TRIG] = PE("TRIG", N_FXTRIG, 0), [G_F2POL] = PE("POL", N_FXPOL, 0),
+    [G_F2FADE] = PD("FADE", F_TIME, 0, 127, 0), [G_F2FREE] = PD("RATE", F_LFOHZ, 0, 127, 60),
     [G_F1RATE] = PE("RATE", N_FXRATE, 4),              /* SIMPLE: the FX track's LFOs (were SLOT .. INIT) */
     [G_F1DEST] = PE("DEST", N_FXDST, 0),
     [G_F1AMT] = PD("AMT", F_BIPCT, -64, 63, 0),
@@ -605,12 +612,13 @@ static const page_t PAGES[] = {
     {"SYNC", FAM_LFO, SC_TRACK, GR_NONE, {P_LSYNC, P_LTRIG, P_LPOL, P_LFADE}},   /* (PHASE: on no page, 0; the old fixed
                                                                                   * depths LFO DEST / ENV DEST too) */
     {"SENDS", FAM_FX, SC_TRACK, GR_NONE, {P_DLY, P_REV, 0xFF, 0xFF}},   /* the track's sends (the effects: the FX track's) */
-    /* the FX track's (black key 7 / ALGO past 6): the delay, the reverb, three LFOs on the FILTER ENV LFO buttons */
+    /* the FX track's (black key 7 / ALGO past 6): the delay, the reverb, two LFOs on the LFO button */
     {"DELAY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, 0xFF}, 1},
     {"VERB", FAM_FX, SC_GLOBAL, GR_NONE, {G_RSIZE, G_RDAMP, G_RTYPE, G_DMIX}, 1},
-    {"LFO 1", FAM_FLT, SC_GLOBAL, GR_NONE, {G_F1RATE, G_F1WAVE, G_F1DEST, G_F1AMT}, 1},   /* (the buttons left to right) */
-    {"LFO 2", FAM_ENV, SC_GLOBAL, GR_NONE, {G_F2RATE, G_F2WAVE, G_F2DEST, G_F2AMT}, 1},
-    {"LFO 3", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F3RATE, G_F3WAVE, G_F3DEST, G_F3AMT}, 1},
+    {"LFO 1", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F1RATE, G_F1WAVE, G_F1DEST, G_F1AMT}, 1},   /* (RATE: page_id_an, SYNC OFF the free one) */
+    {"SYNC 1", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F1SYNC, G_F1TRIG, G_F1POL, G_F1FADE}, 1},
+    {"LFO 2", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F2RATE, G_F2WAVE, G_F2DEST, G_F2AMT}, 1},
+    {"SYNC 2", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F2SYNC, G_F2TRIG, G_F2POL, G_F2FADE}, 1},
     {"OSC 1", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(0), OK(1), OK(2), OK(3)}},       /* OSC_KNOB says what each machine has on each knob */
     {"OSC 2", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(4), OK(5), OK(6), OK(7)}},
     {"OSC 3", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(8), OK(9), OK(10), OK(11)}},
@@ -631,7 +639,7 @@ static const page_t PAGES[] = {
      * key): PITCH PULSE GATE OCT; the track's: LEN DIR SPD GATE (ui_input.c acid_knob, ui_gb.c's dials) */
     {"STAGE", FAM_SEQ, SC_TRACK, GR_ACID, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ACID", FAM_SEQ, SC_TRACK, GR_ACID, {0xFF, 0xFF, 0xFF, 0xFF}},
-    /* ALL (the FX track, OCT+ tapped): the same buttons, each knob an offset on every track (mod.c all_block). LFO, GLO, ARP: no page here */
+    /* the FX track's too, ALL's (fxt 2: white, ui_gb.c): each knob an offset on every track (mod.c all_block) */
     {"ALL OSC", FAM_EDIT, SC_GLOBAL, GR_NONE, {G_A_PIT, G_A_TYP, G_A_FM, G_A_DRV}, 2},
     {"ALL OSC", FAM_EDIT, SC_GLOBAL, GR_NONE, {G_A_CRS, 0xFF, 0xFF, 0xFF}, 2},
     {"ALL ENV", FAM_ENV, SC_GLOBAL, GR_NONE, {G_A_ATK, G_A_DEC, 0xFF, 0xFF}, 2},
@@ -653,6 +661,10 @@ static const uint8_t *alt_ids(const page_t *pg)
  * MONO's filter TYPE is P_LN1 (a blend, 0..127). PITCH (P_TRANS, semitones): the sampler's OSC 1 KNOB 1, FM SYN's OSC 2 KNOB 4 (where the 808s have LEVEL) */
 static uint32_t page_id_an(const page_t *pg, uint32_t id)
 {
+    if (pg->fxt == 1u && id == G_F1RATE && song.g[G_F1SYNC])   /* (an FX LFO, SYNC OFF: the free speed) */
+        return G_F1FREE;
+    if (pg->fxt == 1u && id == G_F2RATE && song.g[G_F2SYNC])
+        return G_F2FREE;
     if (id >= OK(0) && id <= OK(15))
         return OSC_KNOB[trk_mach(TSEL)][id - OK(0)];
     if (FELUCCA_SIMPLE && id == P_DEC && pg->fam == FAM_ENV && eng_idx(TSEL->eng_req) == ENGI_ANALOG)
