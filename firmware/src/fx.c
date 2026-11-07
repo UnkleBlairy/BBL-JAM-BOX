@@ -574,6 +574,8 @@ static void amp_block(uint32_t n)                       /* SIMPLE: AMP (G_AMP, a
     gain_ramp(mix_r, n, &amp_cr, p < 0 ? to * (64 + p) / 64 : to);
 }
 
+#define HEARD_Q15 8                             /* ~-72 dB: below it nothing an erase cuts is heard */
+static volatile uint32_t audio_heard_ms;        /* when the output was last above that */
 static void mix_block(int32_t *out, uint32_t n)
 {
     uint32_t i;
@@ -626,6 +628,11 @@ static void mix_block(int32_t *out, uint32_t n)
     amp_block(n);
     mod_g_end();
     RAMCALL(mix_out)(out, n);
+    for (i = 0; i < n; i++)                             /* still heard? (reverb and delay tails: flash saves wait, persist.c) */
+        if (out[2u * i] > HEARD_Q15 || out[2u * i] < -HEARD_Q15 || out[2u * i + 1u] > HEARD_Q15 || out[2u * i + 1u] < -HEARD_Q15) {
+            audio_heard_ms = fm1_ms;
+            break;
+        }
     return;
     for (i = 0; i < n; i++) {
         int32_t l = mulq12r(mix_l[i] + wet[i], mg);

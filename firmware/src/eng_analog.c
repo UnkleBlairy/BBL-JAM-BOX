@@ -17,10 +17,9 @@
  * page but the snare's (the noise's), the filter does that job: the value stays, a saved sound keeps it. After CRUSH the
  * filter every machine has (flt_run, TYPE in P_FTYPE), open = not there at all. */
 
-/* CRUSH, one knob, Octatrack-style: sample-rate and bit reduction together, hard: a held sample with no smoothing, so
- * the aliasing stays. At the top: 2^(CRUSH_RATE / 10) = ~40 x fewer samples, a step of 2^CRUSH_BITS (~5 bits). Tune here */
-#define CRUSH_RATE 53
-#define CRUSH_BITS 11
+/* CRUSH, one knob, as the Octatrack's BRR (Blair): bit reduction only, every sample put on a coarse grid. At the top a step of
+ * 2^CRUSH_BITS, ~3 bits left. Each knob step takes the same fraction of a bit. Tune here */
+#define CRUSH_BITS 13
 
 enum { AN_KICK, AN_SNARE, AN_TOM, AN_RIM, AN_CLAP, AN_COW, AN_HAT, AN_CYM, AN_N };
 static const char *const N_AMACH[AN_N] = {"KICK", "SNARE", "TOM", "RIM", "CLAP", "COWB", "HAT", "CYM"};
@@ -291,10 +290,8 @@ typedef struct {
     an_env_t e[3];               /* 0 the body, 1 2 the other parts (click, snap, noise, room) */
     an_swp_t sw;                 /* the pitch sweep */
     an_svf_t f[4];               /* the machine's filters */
-    int32_t gk;                  /* CRUSH: the knob value gq, gqi, gi are for (-1: none yet) */
-    uint32_t gq, gqi, gi;        /* .. its step (Q16), 2^32 / step, how far the hold moves a sample (Q16) */
-    uint32_t cp;                 /* .. the hold's place (at 65536: take a new sample) */
-    int32_t ch;                  /* .. the sample held */
+    int32_t gk;                  /* CRUSH: the knob value gq, gqi are for (-1: none yet) */
+    uint32_t gq, gqi;            /* .. its step (Q16), 2^32 / step */
     uint32_t atg, ati;           /* CLAP's ATK (its bursts have no attack of their own): a gain Q30, its step; 0 none */
 } an_v_t;
 static an_v_t an_v[NTRK][2] __attribute__((section(".pool")));   /* (a track plays one, the other fading out) */
@@ -469,7 +466,6 @@ static void analog_note_on(track_t *t, voice_t *v)
     if (!*rs)
         *rs = (int32_t)(0x9E3779B9u * (tr + 1u));
     h->seed = (int32_t)(0x2545F491u ^ (vi * 0x9E3779B9u) ^ (uint32_t)noise32(rs));
-    h->cp = 65536u;
     for (i = 0; i < 7u; i++)
         P[i] = an_x(t->p[P_E0 + i]);
     P[7] = an_x(t->p[P_LN0]);
@@ -539,7 +535,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
 {
     an_v_t *hp = an_of(t, v), hv, *h = &hv;           /* (the block on a copy: out[] can't alias it, it stays in registers) */
     const int16_t *p = t->p;
-    uint32_t i, k, inc[6], q, qi, ci, cr;
+    uint32_t i, k, inc[6], q, qi, cr;
     int32_t gain, kk, ninv, velg = v->vel * 258, trim, d_[CTL], dc;
     int64_t g, dr, pr;
     if (!hp)
@@ -558,11 +554,9 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         h->gk = (int32_t)g;
         h->gq = st < 65536u ? 65536u : st;
         h->gqi = 0xFFFFFFFFu / h->gq;
-        h->gi = (uint32_t)an_exp2(-((int32_t)g * CRUSH_RATE) / 10);
     }
     q = h->gq;
     qi = h->gqi;
-    ci = h->gi;
     pr = an_exp2(((m->pitch16 - h->pitch16) << 16) / 192);    /* the pitch moved since the hit (LFO, bend) */
     for (k = 0; k < 6u; k++)
         inc[k] = (uint32_t)(((uint64_t)h->inc[k] * (uint64_t)pr) >> 16);
@@ -642,16 +636,8 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         /* the track chain: LEVEL x 1.1, the shaper's input (-1..1), tanh(k x) / tanh(k), CRUSH */
         x = clamp((int32_t)(((int64_t)s * gain) >> 15), -32767, 32767);
         y = (int32_t)(((int64_t)an_tanh((x * kk) >> 12) * ninv) >> 14);
-        if (cr) {                                     /* hold a sample, on a coarse grid (to the nearest: tails die to 0) */
-            h->cp += ci;
-            if (h->cp >= 65536u) {
-                h->cp -= 65536u;
-                h->ch = (int32_t)(((((int64_t)y * qi + 32768) >> 16) * q) >> 16);
-            }
-            y = h->ch;
-        } else {
-            h->cp = 65536u;                           /* (turned on: takes a sample at once) */
-        }
+        if (cr)                                       /* on a coarse grid (to the nearest: tails die to 0) */
+            y = (int32_t)(((((int64_t)y * qi + 32768) >> 16) * q) >> 16);
         if (h->atg) {                                 /* CLAP's ATK */
             y = (int32_t)(((int64_t)y * (int32_t)(h->atg >> 15)) >> 15);
             h->atg += h->ati;

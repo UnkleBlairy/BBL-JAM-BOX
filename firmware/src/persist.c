@@ -76,12 +76,15 @@ static int autosave_quiet(void)
     return 1;
 }
 
+/* the output silent too, tails and all (an erase stops the audio: a reverb cut off mid-tail pops) */
+static int sound_gone(void) { return (int32_t)(fm1_ms - audio_heard_ms) > 200; }
+
 /* main loop: a requested settings save, when nothing plays */
 static void settings_poll(void)
 {
 #if FELUCCA_FLASH
     persist_t p;
-    if (!persist_pending || !flash_ok || !autosave_quiet() ||
+    if (!persist_pending || !flash_ok || !autosave_quiet() || !sound_gone() ||
         (persist_pending == 2u && (uint32_t)(fm1_ms - persist_retry_ms) < 1000u))
         return;
     p = persist_saved;

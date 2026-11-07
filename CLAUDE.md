@@ -239,7 +239,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - A PERF macro's global (BPM, DJ, COMB..) has track number PM_G (255), not
   NTRK, so adding tracks never turns a global into a track.
 - LAST JAM (gb_store.c jam_*): a second after everything goes quiet (stopped, no key,
-  nothing sounding) the whole jam is written if it changed: machines, sounds, seq settings,
+  nothing sounding, the reverb and delay tails gone too: fx.c audio_heard_ms; a flash erase stops the audio, it used to cut a tail with pops. A held reverb or endless delay: not until it dies; a saved sound waits 10 s at most) the whole jam is written if it changed: machines, sounds, seq settings,
   all steps, locks, LOCKS keys, macros, FADE, FX lane, tempo, kit globals, selected track
   (not the DJ, it starts open; not the key mode). Power-on restores it ("LAST JAM"). Stop
   before switching off. Storage: OBJ_AUTOSAVE + OBJ_JAM2 (0xDA000, taken from the samples).
@@ -379,12 +379,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   the pools once (gb_store.c gb_pool_move, magic GBS3).
 - OSC pages (Blair, confirmed on the FM-1 2026-11-07; params.c OSC_KNOB, by machine): OSC 1..4, each machine showing what it has. Knobs that work together stay together (FM SYN: PITCH ALG A:B MIX / C C.ATK C.DEC C.AMT / D D.ATK D.DEC D.AMT / FB DTUN). What lines up: PITCH or TUNE first, a synth's ALG WAVE MODE second, drums' OSC 2 drive and crush. The ALL controls get their own short list rather than every row matching. MONO has PITCH too (P_TRANS, taken as each note starts).
 - 808 LEVEL lives in P_LN0, CRUSH in P_LN1 (old drum-lane ids, so saved, lockable, macroable, LFO-able).
-- CRUSH replaced AGE (Blair, Octatrack-style): one knob, sample-rate and bit reduction together, a held sample with no
-  smoothing, so the aliasing stays. 0 = clean; top = ~40 x fewer samples, ~5 bits (CRUSH_RATE, CRUSH_BITS, top of
-  eng_analog.c). Measured after AN_TRIM, so quiet machines crush alike. An old sound's AGE value loads as CRUSH.
-- One filter on every machine, the MS-20-like SVF (Blair, confirmed on the FM-1 2026-11-07; eng_digital.c mono_filter, flt_run for 808s, FM drums, sampler; TYPE a blend: P_LN1 on FM SYN / MONO, P_FTYPE on the rest). It comes after an 808's DRIVE and CRUSH; wide open with no RES and TYPE LP an 808 skips it (no cost, bit for bit). FM drums and the sampler always run it, so they keep their sound.
-- 808s: an attack-decay ENV like the FM drums. ENV page DEC = the machine's DEC knob (same stored value, eng_analog.c AN_DEC_K), ATK P_ATK (0 = as before); ENV DEST follows the main part's level. No TONE knob but the snare's (the noise); the value stays hidden and saved (AN_TONE_K). A SHAPE knob only if Blair misses it.
-- A sound saved since then is marked in P_LN4 (gb_store.c GB_FLT_MARK); an older one: TYPE 0 1 2 becomes the blend, an older 808's filter and ATK load open, as they did nothing.
+- CRUSH replaced AGE: one knob, bit reduction only, as the Octatrack's BRR (Blair, 2026-11-07; every sample on a coarse grid, no sample-rate reduction). 0 = clean; top = ~3 bits (CRUSH_BITS, top of eng_analog.c). Measured after AN_TRIM, so quiet machines crush alike. An old sound's AGE value loads as CRUSH.
 - 808 HAT/CLAP/CYMBAL/RIM/COW get a level trim (eng_analog.c AN_TRIM) so they
   sit with the FM drums (the prototype evened them with a compressor).
 - The 808 machine pill is drawn filled (inverted) so you can tell it from FM.

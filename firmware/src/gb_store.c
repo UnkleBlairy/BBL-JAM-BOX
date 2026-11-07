@@ -204,8 +204,15 @@ static void gb_store_init(void)
 static void gb_store_poll(void)
 {
 #if FELUCCA_FLASH
+    static uint32_t q0;
     uint32_t o;
-    if (!gb_dirty || !autosave_quiet())
+    if (!gb_dirty || !autosave_quiet()) {
+        q0 = 0;
+        return;
+    }
+    if (!q0)
+        q0 = fm1_ms | 1u;
+    if (!sound_gone() && (int32_t)(fm1_ms - q0) < 10000)  /* a tail's end; a saved sound doesn't wait for ever on a held reverb */
         return;
     for (o = 0; o < GB_SOBJ + GB_KOBJ; o++)
         if ((gb_dirty >> o) & 1u) {
@@ -559,7 +566,7 @@ static const uint8_t *smp_peaks(uint32_t sl)
 /* SIMPLE: what you were doing, kept over power-off: every track's machine, sound and sequencer settings, its steps
  * (all 64), the locks and automation (motion.c), the LOCKS keys (seq.c kit), the macros and the PERF fade, the FX lane,
  * the tempo and the kit's globals (not the DJ filter: it starts open), the selected track. Written a second after it all
- * goes quiet (persist.c autosave_quiet: stopped, no key, nothing sounding; an erase stops the audio ~40 ms), when it
+ * goes quiet (persist.c autosave_quiet, sound_gone: stopped, no key, nothing sounding, reverb and delay tails gone; an erase stops the audio ~40 ms), when it
  * changed. Two storage objects: OBJ_AUTOSAVE, then OBJ_JAM2 only for a jam over one (each starts with the same
  * generation; two that differ were cut by a power-off between them: nothing restored). Restored at power-on
  * ("LAST JAM"). A stream of sections, each with its sizes, so a later build skips what it can't read */
@@ -874,7 +881,7 @@ static void jam_poll(void)
     uint32_t o;
     if (!flash_ok)
         return;
-    if (!autosave_quiet()) {
+    if (!autosave_quiet() || !sound_gone()) {            /* (a held reverb or an endless delay: not until it dies away) */
         jam_q0 = 0;
         return;
     }
