@@ -778,7 +778,6 @@ static void smk_leds(const uint8_t *nl, const uint8_t *nb, const uint8_t *nm, co
     br = br < 128u ? br * 2u : (255u - br) * 2u;        /* the breath: 0..254 over ~1 s */
     for (c = 0; c < SMK_NLED; c++)
         fm1_led[c] = (uint8_t)(nl[c] | nb[c]);
-    fm1_led[SMK_BTN_FADER_BANK] = smk_fbank != 0u;      /* FADER BANK lit off bank A */
     if ((int32_t)(fm1_ms - padled_hold_until) < 0)      /* (console padtest has them) */
         return;
     for (c = 0; c < SMK_NPAD; c++) {                    /* white key c on its pad (the top row first) */
@@ -890,7 +889,11 @@ static void ui_leds(void)
  * the turn goes on (both under ACC_GAP ms) in one direction: a slow turn, the first two detents of a turn, a single
  * quick detent (a bounce) and a reversal are one step per detent, and the sign is always the detents'.
  * ui.enc_t[role]: bits 0..23 the ms of its last read, bit 24 its direction (+1), 25..31 its ms per detent (127 slow) */
+#if BOARD_SMK37
+#define ACC_GAP 100u                                    /* (under 127: it marks a new turn) */
+#else
 #define ACC_GAP 40u
+#endif
 #define ACC_RATE 50u
 static int32_t accel(uint32_t role, int32_t s, int32_t range)
 {
@@ -905,7 +908,11 @@ static int32_t accel(uint32_t role, int32_t s, int32_t range)
         /* SIMPLE, always on: slow is one value a detent (fine), fast whips round: 1 + (cap - 1) * t^2, t the speed from 40 ms
          * a detent (0) to 4 ms (1); cap 24 over a wide range, 6 over a narrow one */
         uint32_t sl = i > pi ? i : pi ? pi : 1u;
+#if BOARD_SMK37                                         /* (the Elite's bigger knobs are turned slower, with fewer clicks) */
+        m = sl >= 70u ? 1u : sl >= 40u ? 2u : sl >= 20u ? (range > 64 ? 5u : 3u) : (range > 64 ? 12u : 5u);
+#else
         m = sl >= 28u ? 1u : sl >= 11u ? (range > 64 ? 3u : 2u) : (range > 64 ? 8u : 4u);   /* slow / medium / fast */
+#endif
     }
     ui.enc_t[role] = now | up << 24 | (i ? i : 1u) << 25;
     return s * (int32_t)m;
@@ -2316,32 +2323,6 @@ static void ui_notices(void)
     }
 }
 
-#if BOARD_SMK37
-/* SMK-37 Pro < / >: the previous / next page of the page's family (its button tapped again, both ways); on HOME, >
- * is HOME tapped (MIXER, CLOCK) */
-static void smk_page_step(int32_t d)
-{
-    uint32_t n, i = ui.page, fam;
-    if (ui.home) {
-        if (d > 0)
-            home_tap();
-        return;
-    }
-    if (page_over)
-        return;
-    fam = cur_page()->fam;
-    for (n = 0; n < NPAGES; n++) {
-        i = (i + (d > 0 ? 1u : NPAGES - 1u)) % NPAGES;
-        if (PAGES[i].fam == fam && page_visible(i))
-            break;
-    }
-    if (i == ui.page)
-        return;
-    ui.page = (uint8_t)i;
-    ui.fam_last[fam] = ui.page;
-    page_entered();
-}
-#endif
 
 static void ui_input(void)
 {
@@ -2353,14 +2334,15 @@ static void ui_input(void)
     midi_take();                                        /* (MIDI IN notes: lights, SCREEN WAKE, AUTO SELECT's) */
     midi_pc_poll();                                     /* MIDI Program Change */
 #if BOARD_SMK37
-    /* < / >: a page back / forward */
-    int32_t smk_lr = ((pressed >> SMK_BTN_RIGHT) & 1u) && smk_btn_free(SMK_BTN_RIGHT) ? 1 :
-                     ((pressed >> SMK_BTN_LEFT) & 1u) && smk_btn_free(SMK_BTN_LEFT) ? -1 : 0;
-    if (pressed & 1u << SMK_BTN_FADER_BANK) {           /* FADER BANK: what the four faders set */
-        static const char *const FB[4] = {"A  LEVEL", "B  PAN", "C  REV", "D  DLY"};
-        smk_fbank = (uint8_t)((smk_fbank + 1u) % 4u);
-        smk_fbank_new = 1;
-        ui_say("FADER BANK ", FB[smk_fbank]);
+    /* the Elite's spare buttons as one click of a knob, so they act as that knob does everywhere (ui_input below):
+     * < / > = ALGORITHM (the track), KNOB BANK / FADER BANK = PRESETS (the machine, back / on) */
+    {
+        static const struct { uint8_t btn, role; int8_t d; } NUDGE[4] = {
+            {SMK_BTN_LEFT, EN_ALGO, -1}, {SMK_BTN_RIGHT, EN_ALGO, 1},
+            {SMK_BTN_KNOB_BANK, EN_PRESET, -1}, {SMK_BTN_FADER_BANK, EN_PRESET, 1}};
+        for (k = 0; k < 4u; k++)
+            if (((pressed >> NUDGE[k].btn) & 1u) && smk_btn_free(NUDGE[k].btn))
+                smk_enc_nudge(panel.enc[NUDGE[k].role], NUDGE[k].d * panel.dir[NUDGE[k].role]);
     }
 #endif
     fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (MENU > USB LEVEL: fx.c, audio.c) */
@@ -2412,10 +2394,6 @@ static void ui_input(void)
     if (FELUCCA_SIMPLE && ((pressed >> panel.btn[B_SAVE]) & 1u) && !ui.confirm && clip_save())
         pressed &= ~(1u << panel.btn[B_SAVE]);         /* (a step held: SAVE copies / pastes it) */
     gbsv_buttons(pressed, !ui.confirm);   /* SIMPLE: SAVE is the sounds' and kits' screen */
-#if BOARD_SMK37
-    if (smk_lr && !ui.confirm)
-        smk_page_step(smk_lr);
-#endif
     if (ui.confirm) {                                   /* OCT- cancels, OCT+ does it; nothing else reacts */
         if (oct & 2u) {
             uint32_t kind = ui.confirm;
