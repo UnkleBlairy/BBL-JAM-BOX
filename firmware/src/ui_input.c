@@ -809,11 +809,13 @@ static uint32_t sq_len(void);
 static void smk_pads_pages(uint32_t th, uint32_t br)
 {
     static const uint16_t MC[4] = SMK_MODE_COLS;
-    uint32_t i, len = sq_len(), steps = smk_route == 1u || smk_route == 3u;
+    uint32_t i, len = sq_len(), npg = (len + 15u) / 16u;
     uint32_t cur = ui.sgrid == 3u ? 0u : ui.sgrid == 4u ? 1u : ui.sgrid == 1u ? 2u : 4u;
+    uint32_t ppg = song.playing && !fxl_sel && TSEL->seq_idx < len ? TSEL->seq_idx / 16u : 0xFFu;   /* (playing) */
     for (i = 0; i < 16u; i++) {
-        if (i < 4u)
-            smk_pad_rgb(i, th, !steps ? 0u : i == ui.bank ? 256u : i * 16u < len ? 64u : 12u);
+        if (i < 4u)                                     /* (KEY mode too) shown lit, playing breathes, as the FM-1 */
+            smk_pad_rgb(i, th, i * 16u >= len ? 12u : i == ui.bank && !(npg == 1u && ppg != 0xFFu) ? 256u :
+                               i == ppg ? br + 2u : 64u);
         else if (i < 7u)
             smk_pad_rgb(i, MC[i - 4u], i - 4u == cur ? 256u : br + 2u);
         else

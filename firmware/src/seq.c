@@ -708,12 +708,15 @@ static __attribute__((noinline)) void perf_key_up(uint32_t k)
 
 #if BOARD_SMK37
 /* SMK-37 Pro: velocity keys and pads. Key k's velocity (a pad: its white key's, smk_input.h) */
+#define SMK_VEL_MIN 72u                             /* Blair: a light touch still sounds (little velocity range) */
 static uint32_t key_vel(uint32_t k)
 {
     uint32_t v = k >= 27u ? smk_pad_vel[8u + k - 27u] :                           /* (27..: the trig pads) */
                  smk_route == 3u && !key_black(k) ? fm1_in.key_vel[SMK_KW[key_place(k) & 15u]] :   /* (from the lowest C) */
                  fm1_in.key_vel[SMK_KEY_F3 + k];
-    return v ? v : kb_vel;
+    if (!v)
+        return kb_vel;
+    return SMK_VEL_MIN + (v - 1u) * (127u - SMK_VEL_MIN) / 126u;   /* gentle: the softest hit still SMK_VEL_MIN */
 }
 #else
 #define key_vel(k) ((uint32_t)kb_vel)               /* the FM-1's keys: SELECT VEL */

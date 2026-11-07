@@ -498,6 +498,8 @@ static void fm1__frame(void)
 #define SMK_PAD_ON 24u            /* above the baseline: a hit starts */
 #define SMK_PAD_OFF 12u           /* below base + this: released */
 #define SMK_PAD_PEAKN 3u          /* samples (2.4 ms apart) for the peak */
+#define SMK_PAD_LOWN 4u           /* samples below OFF in a row: released (~10 ms) */
+#define SMK_PAD_DEAD 16u          /* samples after a release no new hit starts (~40 ms: a finger's bounce) */
 
 static void smk__padq(uint32_t pad, uint32_t vel)     /* a pad hit (vel) or release (0): its white key */
 {
@@ -554,7 +556,9 @@ static void smk__pad(uint32_t p, uint32_t raw)
     uint32_t base = fm1_in.pad_base[p], st = fm1_in.pad_st[p];
     fm1_in.pad_raw[p] = (uint16_t)raw;
     if (st == 0u) {
-        if (raw > base + SMK_PAD_ON) {
+        if (fm1_in.pad_low[p])
+            fm1_in.pad_low[p]--;                            /* (just let go: a bounce isn't a new hit) */
+        if (raw > base + SMK_PAD_ON && !fm1_in.pad_low[p]) {
             fm1_in.pad_st[p] = 1;
             fm1_in.pad_peak[p] = (uint16_t)raw;
         } else if (base > raw) {
@@ -579,8 +583,9 @@ static void smk__pad(uint32_t p, uint32_t raw)
     fm1_in.pad_press[p] = (uint8_t)(raw <= 0x200u ? raw >> 4 : (raw - 0x200u) / 4u + 32u > 127u ? 127u
                                                                       : (raw - 0x200u) / 4u + 32u);
     if (raw < base + SMK_PAD_OFF) {
-        if (++fm1_in.pad_low[p] >= 2u) {
+        if (++fm1_in.pad_low[p] >= SMK_PAD_LOWN) {
             fm1_in.pad_st[p] = 0;
+            fm1_in.pad_low[p] = SMK_PAD_DEAD;
             fm1_in.pad_press[p] = 0;
             smk__padq(p, 0);
         }
