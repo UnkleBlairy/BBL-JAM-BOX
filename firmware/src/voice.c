@@ -285,7 +285,7 @@ static void glide_set(track_t *t, voice_t *v, int glide)
 static int32_t voice_pitch16(const track_t *t, uint32_t note)
 {
     int32_t n = (int32_t)note;
-    if (FELUCCA_SIMPLE && (t->engine == ENGI_SAMPLER || (t->engine == ENGI_DIGITAL && t->p[P_E7] % 6 == 0)))
+    if (FELUCCA_SIMPLE && (t->engine == ENGI_SAMPLER || t->engine == ENGI_MONO || (t->engine == ENGI_DIGITAL && t->p[P_E7] % 6 == 0)))
         n = clamp(n + t->p[P_TRANS], 0, 127);
     return n * 16;
 }

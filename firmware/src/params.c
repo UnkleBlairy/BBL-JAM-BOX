@@ -550,6 +550,33 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_SLCR, GR_MOD, GR_PATS, GR_SONG, GR_TOOLS, GR_CHORD, GR_SLICES, GR_EVENTS,
        GR_FMOP, GR_FMOP2, GR_FMENV, GR_INS, GR_PERF, GR_GBSEQ, GR_ACID };   /* (GR_STEPS: SEQ TOOLS' knobs; GR_FMOP..: FM6's operator pages, ui_fm6op.c) */
 
+/* SIMPLE: what each machine has on each OSC knob (Blair, 2026-11-07): knobs that work together stay together, FM SYN's amounts beside
+ * their envelopes. What lines up: PITCH / TUNE first, a synth's type second, on the 808s and FM drums OSC 2's drive and crush.
+ * By MACHINES' order. Only where a knob shows: ids, saves, locks stay */
+#define OK(n) (0xE0u + (n))
+#define E(n) (P_E0 + (n))
+#define X 0xFFu
+static const uint8_t OSC_KNOB[][16] = {
+    {E(0), E(2), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8BD */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMBD */
+    {E(0), E(1), E(2), E(4), E(5), E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8SD */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMSD */
+    {E(0), E(2), E(3), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8TOM */
+    {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8RIM */
+    {E(0), E(2), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8CLP */
+    {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8COW */
+    {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8HH */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMHH */
+    {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8CYM */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMCYM */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMPRC */
+    {P_TRANS, E(0), E(1), E(6), E(2), P_FM3_ATK, P_FM3_DEC, E(4), E(3), P_FM4_ATK, P_FM4_DEC, E(5), P_FM3_LEVEL, P_FM4_LEVEL, X, X}, /* FMSYN */
+    {P_TRANS, E(0), E(1), E(6), E(3), E(2), E(4), E(5), P_LN0, X, X, X, X, X, X, X}, /* MONO */
+    {P_TRANS, E(4), E(2), E(3), E(5), E(1), E(6), P_LN0, P_LN2, P_DIST, X, X, X, X, X, X}, /* SMPL */
+};
+#undef E
+#undef X
+_Static_assert(sizeof OSC_KNOB / sizeof OSC_KNOB[0] == NMACH, "a row for each machine");
 typedef struct {
     const char *title;
     uint8_t fam, scope, graph;
@@ -575,12 +602,10 @@ static const page_t PAGES[] = {
     {"LFO 1", FAM_FLT, SC_GLOBAL, GR_NONE, {G_F1RATE, G_F1WAVE, G_F1DEST, G_F1AMT}, 1},   /* (the buttons left to right) */
     {"LFO 2", FAM_ENV, SC_GLOBAL, GR_NONE, {G_F2RATE, G_F2WAVE, G_F2DEST, G_F2AMT}, 1},
     {"LFO 3", FAM_LFO, SC_GLOBAL, GR_NONE, {G_F3RATE, G_F3WAVE, G_F3DEST, G_F3AMT}, 1},
-    {"OSC 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},   /* the machine's first four (the PRESETS knob: MACH) */
-    {"OSC 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_LN0}},  /* the rest (ANALOG: .. DRIVE LEVEL) */
-    {"CRUSH", FAM_EDIT, SC_ENGINE, GR_NONE, {P_LN1, P_DIST, 0xFF, 0xFF}},   /* ANALOG's CRUSH, SAMPLER's GATE SCRUB (page_id_an; ui.c page_visible) */
-    {"MOD C", FAM_EDIT, SC_ENGINE, GR_NONE, {P_FM3_ATK, P_FM3_DEC, P_E4, P_E6}},       /* FM SYN's (its OSC 2 is hidden): */
-    {"MOD D", FAM_EDIT, SC_ENGINE, GR_NONE, {P_FM4_ATK, P_FM4_DEC, P_E5, P_FM3_LEVEL}}, /* ATK DEC AMT MIX / .. FB */
-    {"TUNE", FAM_EDIT, SC_ENGINE, GR_NONE, {P_FM4_LEVEL, P_TRANS, 0xFF, 0xFF}},       /* DTUN PITCH */
+    {"OSC 1", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(0), OK(1), OK(2), OK(3)}},       /* OSC_KNOB says what each machine has on each knob */
+    {"OSC 2", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(4), OK(5), OK(6), OK(7)}},
+    {"OSC 3", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(8), OK(9), OK(10), OK(11)}},
+    {"OSC 4", FAM_EDIT, SC_ENGINE, GR_NONE, {OK(12), OK(13), OK(14), OK(15)}},
     {"FILTER", FAM_FLT, SC_TRACK, GR_NONE, {P_FLT_CUT, P_FLT_RES, P_FTYPE, P_FE_AMT}},    /* CUT RES TYPE AMT */
     {"FILTER ENV", FAM_FLT, SC_TRACK, GR_NONE, {P_FE_ATK, P_FE_DEC, P_FE_SUS, P_FE_REL}}, /* ATK DEC SUS REL */
     {"PERF", FAM_GLO, SC_GLOBAL, GR_PERF, {0xFF, 0xFF, 0xFF, 0xFF}, 1},        /* GLO: the performance macros (ui.c perf_*) */
@@ -612,36 +637,13 @@ static const uint8_t *alt_ids(const page_t *pg)
  * MONO's filter TYPE is P_LN1 (a blend, 0..127). PITCH (P_TRANS, semitones): the sampler's OSC 1 KNOB 1, FM SYN's OSC 2 KNOB 4 (where the 808s have LEVEL) */
 static uint32_t page_id_an(const page_t *pg, uint32_t id)
 {
-    if (FELUCCA_SIMPLE && eng_idx(TSEL->eng_req) == ENGI_ANALOG) {   /* an 808: DEC on the ENV page, no TONE but the snare's */
-        uint32_t mach = (uint32_t)TSEL->p[P_E7] % AN_N;
-        if (id == P_DEC && pg->fam == FAM_ENV)
-            return P_E0 + AN_DEC_K[mach];
-        if (pg->scope == SC_ENGINE && id >= P_E0 && id < P_E7 &&
-            (id == P_E0 + AN_DEC_K[mach] || (AN_TONE_K[mach] && id == P_E0 + AN_TONE_K[mach])))
-            return 0xFFu;
-    }
-    if (FELUCCA_SIMPLE && pg->scope == SC_ENGINE) {     /* FM SYN: MOD C, MOD D, TUNE instead of OSC 2 */
-        int syn = eng_idx(TSEL->eng_req) == ENGI_DIGITAL && TSEL->p[P_E7] % 6 == 0;
-        if (pg->id[0] == P_FM3_ATK || pg->id[0] == P_FM4_ATK || pg->id[0] == P_FM4_LEVEL)
-            return syn ? id : 0xFFu;
-        if (syn && pg->id[0] == P_E4)
-            return 0xFFu;
-    }
-    if (FELUCCA_SIMPLE && id == P_DIST && pg->scope == SC_ENGINE)
-        return eng_idx(TSEL->eng_req) == ENGI_SAMPLER ? id : 0xFFu;   /* (SCRUB: the sampler's) */
+    if (id >= OK(0) && id <= OK(15))
+        return OSC_KNOB[trk_mach(TSEL)][id - OK(0)];
+    if (FELUCCA_SIMPLE && id == P_DEC && pg->fam == FAM_ENV && eng_idx(TSEL->eng_req) == ENGI_ANALOG)
+        return P_E0 + AN_DEC_K[(uint32_t)TSEL->p[P_E7] % AN_N];   /* (an 808's DEC: the machine's own) */
     if (FELUCCA_SIMPLE && id == P_FTYPE && flt_blend(TSEL))
         return P_LN1;                                 /* (MONO's and FM SYN's filter: TYPE a blend, P_LN1) */
-    if (!FELUCCA_SIMPLE || pg->scope != SC_ENGINE || (id != P_LN0 && id != P_LN1 && id != P_E0))
-        return id;
-    if (id == P_LN1 && flt_blend(TSEL))
-        return 0xFFu;                                 /* (no AGE page: P_LN1 is its filter's TYPE) */
-    if (id == P_E0)
-        return eng_idx(TSEL->eng_req) == ENGI_SAMPLER ? P_TRANS : id;
-    if (id == P_LN0 && eng_idx(TSEL->eng_req) == ENGI_DIGITAL && TSEL->p[P_E7] % 6 == 0)
-        return P_TRANS;
-    if (id == P_LN1 && eng_idx(TSEL->eng_req) == ENGI_SAMPLER)
-        return P_LN2;
-    return ln_on(TSEL, id) ? id : 0xFFu;
+    return id;
 }
 static const param_desc_t *page_desc(const page_t *pg, uint32_t slot, int16_t **valp)
 {

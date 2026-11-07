@@ -573,7 +573,7 @@ static void gb_fill(gb_view_t *v)
         }
         smp_window(GB_WAVE, st, ln, &a, &b, 1u);           /* (as eng_sampler.c's window, in columns) */
         b = a + b - 1u;
-        if (sl < smp_n && ui.hot_t && pg->id[ui.hot_col & 3u] == P_E2 + (ui.hot_col == 3u)
+        if (sl < smp_n && ui.hot_t && page_id_an(pg, pg->id[ui.hot_col & 3u]) == P_E2 + (ui.hot_col == 3u)
             && (ui.hot_col == 2u || ui.hot_col == 3u)) {
             uint32_t n = smp_tab[sl].len;             /* the window in samples (eng_sampler.c sampler_note_on) */
             v->zoom = (uint8_t)(ui.hot_col - 1u);

@@ -377,9 +377,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   The selected track's machine picks the pool (SAVE screen top right, "KICK 3 SAVED"); a
   sound keeps its machine, so loading switches the track's. The per-track saves moved into
   the pools once (gb_store.c gb_pool_move, magic GBS3).
-- 808 pages: OSC 1 (4 knobs), OSC 2 (3 knobs + LEVEL), CRUSH (one knob). LEVEL
-  lives in P_LN0, CRUSH in P_LN1 (old drum-lane ids, so saved, lockable,
-  macroable, LFO-able). FM tracks skip the CRUSH page and hide LEVEL.
+- OSC pages (Blair, confirmed on the FM-1 2026-11-07; params.c OSC_KNOB, by machine): OSC 1..4, each machine showing what it has. Knobs that work together stay together (FM SYN: PITCH ALG A:B MIX / C C.ATK C.DEC C.AMT / D D.ATK D.DEC D.AMT / FB DTUN). What lines up: PITCH or TUNE first, a synth's ALG WAVE MODE second, drums' OSC 2 drive and crush. The ALL controls get their own short list rather than every row matching. MONO has PITCH too (P_TRANS, taken as each note starts).
+- 808 LEVEL lives in P_LN0, CRUSH in P_LN1 (old drum-lane ids, so saved, lockable, macroable, LFO-able).
 - CRUSH replaced AGE (Blair, Octatrack-style): one knob, sample-rate and bit reduction together, a held sample with no
   smoothing, so the aliasing stays. 0 = clean; top = ~40 x fewer samples, ~5 bits (CRUSH_RATE, CRUSH_BITS, top of
   eng_analog.c). Measured after AN_TRIM, so quiet machines crush alike. An old sound's AGE value loads as CRUSH.
@@ -428,9 +427,9 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   8SD FMSD 8TOM 8RIM 8CLP 8COW 8HH FMHH 8CYM FMCYM FMPRC FMSYN MONO SMPL.
 - 808s start with CRUSH 0 (clean).
 - FM SYN (eng_digital.c syn_render / SYN_D, Digitone-style): A and B are heard (MIX between them), C and D only
-  modulate. Pages: OSC 1 = ALG (8: 1 C>A D>B, 2 C>A D>A, 3 C>A D>A+B, 4 C>A+B D>B, 5 C+D>A+B, 6 D>C>A, 7 D>C>A+B,
+  modulate. Knobs (on the OSC pages above): ALG (8: 1 C>A D>B, 2 C>A D>A, 3 C>A D>A+B, 4 C>A+B D>B, 5 C+D>A+B, 6 D>C>A, 7 D>C>A+B,
   8 D>C>A D>B), A:B (one knob through every pair of .5 1 2..8, A <= B, rising), C, D (ratios .25..16);
-  MOD C = C.ATK C.DEC C.AMT MIX; MOD D = D.ATK D.DEC D.AMT FB (D on itself); TUNE = DTUN (A up / B down, ~25
+  C.ATK C.DEC C.AMT MIX; D.ATK D.DEC D.AMT FB (D on itself); DTUN (A up / B down, ~25
   cents) PITCH. DEC at the top = HOLD. No velocity (the keys have none). Stored: E0..E6 + the old operator
   envelope ids P_FM3_* / P_FM4_* (TP labels C.ATK.. DTUN, LFO DESTs too). FM SYN sounds saved before load
   but sound different. The FM drum machines are unchanged (their legacy path). Filter: MONO's MS-20-like one
