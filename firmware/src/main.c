@@ -89,12 +89,19 @@ static void smk_grid(void)
 
 /* the SMK-37 Pro's 4 faders = macros 1..4 (Blair): down the sound as it is, up the macro's values (ui.c xf_poll, as the
  * crossfader). A fader takes over only once it moves, so nothing jumps at power-on. */
+/* On a MIX page they are its four tracks' VOL instead (Blair): each takes over once it passes the track's level (no
+ * jumps: set once, then left), till the page changes; the macros stay as they were. */
 static void smk_faders(void)
 {
-    static uint8_t last[4] = {0xFF, 0xFF, 0xFF, 0xFF};
-    uint32_t i;
+    static uint8_t last[4] = {0xFF, 0xFF, 0xFF, 0xFF}, caught, mpg = 0xFF;
+    const page_t *pg = cur_page();
+    uint32_t i, mix = !ui.confirm && pg->graph == GR_TRK && pg->scope == SC_TRK;
+    if (!mix || ui.page != mpg) {
+        caught = 0;
+        mpg = mix ? ui.page : 0xFFu;
+    }
     for (i = 0; i < 4u; i++) {
-        uint32_t v = fm1_in.fader[i];
+        uint32_t v = fm1_in.fader[i], was = last[i];
         if (last[i] == 0xFF || fm1_in.frames < 200u) {   /* (the first readings settle) */
             last[i] = (uint8_t)v;
             continue;
@@ -102,6 +109,23 @@ static void smk_faders(void)
         if (v == last[i])
             continue;
         last[i] = (uint8_t)v;
+        if (mix) {
+            uint32_t tk = pg->id[i] & ~MIX_PAN;
+            track_t *t;
+            int32_t lv;
+            if (tk >= NTRK)
+                continue;
+            t = &trk[tk];
+            lv = t->p[P_LEVEL];
+            if (!((caught >> i) & 1u)) {                 /* (not yet: till it reaches the level) */
+                if (!(((int32_t)was <= lv && (int32_t)v >= lv) || ((int32_t)was >= lv && (int32_t)v <= lv)))
+                    continue;
+                caught |= (uint8_t)(1u << i);
+            }
+            t->p[P_LEVEL] = (int16_t)v;
+            motion_capture(t, P_LEVEL, (int16_t)v);
+            continue;
+        }
         xf_fad[i] = (uint8_t)v;
     }
 }

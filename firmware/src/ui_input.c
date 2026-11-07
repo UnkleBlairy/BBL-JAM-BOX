@@ -1278,6 +1278,12 @@ static uint32_t sl_t0;
 static uint8_t sl_open;                                  /* the menu is up (it stays till the two steps change) */
 static uint8_t sl_dty;                                   /* the mode and curve kept till TYPE turns the slide on */
 static int8_t sl_dcv;
+#if BOARD_SMK37
+/* the Elite (Blair: the pads are too far apart to keep two held): the menu stays up once open, on the pair it opened
+ * with, till a step pad, SEQ or another button (not PLAY, REC) is pressed or the track changes (sgrid_keys, ui_input) */
+static uint8_t sl_latch, sl_la, sl_lb, sl_lt;
+static void sl_unlatch(void) { if (sl_latch) { sl_latch = sl_open = 0; sl_t0 = 0; ui.force = 1; } }
+#endif
 static int sl_pair(uint32_t *a, uint32_t *b)
 {
     uint64_t h = fxl_on() ? 0u : gbs_held();
@@ -1290,6 +1296,18 @@ static int sl_pair(uint32_t *a, uint32_t *b)
                 *b = i;
             n++;
         }
+#if BOARD_SMK37
+    if (n == 2u)
+        return 1;
+    if (sl_latch && sl_lt == song.sel && !fxl_on() && steps_on() &&
+        !(h & ~((uint64_t)1 << sl_la | (uint64_t)1 << sl_lb))) {
+        *a = sl_la;                                     /* (latched: its pair, held or not) */
+        *b = sl_lb;
+        return 1;
+    }
+    if (sl_lt != song.sel || fxl_on() || !steps_on())
+        sl_latch = 0;                                   /* (another pad down: it stays latched, sgrid_keys closes it) */
+#endif
     return n == 2u;
 }
 static int sl_pop(void)
@@ -1306,6 +1324,14 @@ static int sl_pop(void)
         sl_open = 1;
     if (sl_open)
         gbs_keep();
+#if BOARD_SMK37
+    if (sl_open && !sl_latch) {
+        sl_latch = 1;
+        sl_la = (uint8_t)a;
+        sl_lb = (uint8_t)b;
+        sl_lt = (uint8_t)song.sel;
+    }
+#endif
     return sl_open;
 }
 static int sl_knob(uint32_t k, int32_t s)
@@ -1316,6 +1342,14 @@ static int sl_knob(uint32_t k, int32_t s)
         return 0;
     sl_open = 1;                                         /* (a turn opens it at once) */
     gbs_keep();
+#if BOARD_SMK37
+    if (!sl_latch) {
+        sl_latch = 1;
+        sl_la = (uint8_t)a;
+        sl_lb = (uint8_t)b;
+        sl_lt = (uint8_t)song.sel;
+    }
+#endif
     on = slide[tk][a].to == b + 1u;
     ty = on ? slide[tk][a].ty & 3u : 0u;
     st = on ? slide[tk][a].ty & SL_STEP : sl_dty;
@@ -1654,6 +1688,13 @@ static void smk_bake(uint32_t kw)
 static void sgrid_keys(uint32_t pressed)
 {
     uint32_t k, len = sq_len();
+#if BOARD_SMK37
+    if (sl_latch && (pressed & SMK_WHITE_BITS)) {      /* the slide's menu up: a step pad closes it, the step as it was */
+        gbs_kept |= pressed & SMK_WHITE_BITS;
+        pressed &= ~SMK_WHITE_BITS;
+        sl_unlatch();
+    }
+#endif
     for (k = 0; k < 27u; k++) {
         uint32_t p = key_place(k);
         if (!((pressed >> k) & 1u))
@@ -2488,6 +2529,11 @@ static void ui_input(void)
         static const struct { uint8_t btn, role; int8_t d; } NUDGE[4] = {
             {SMK_BTN_LEFT, EN_ALGO, -1}, {SMK_BTN_RIGHT, EN_ALGO, 1},
             {SMK_BTN_KNOB_BANK, EN_PRESET, -1}, {SMK_BTN_FADER_BANK, EN_PRESET, 1}};
+        if (sl_latch && (pressed & ~(1u << panel.btn[B_PLAY] | 1u << panel.btn[B_REC]))) {
+            if ((pressed >> panel.btn[B_SEQ]) & 1u)
+                seq_eat = 1;                            /* (SEQ closes the slide's menu: no mode change) */
+            sl_unlatch();
+        }
         static uint8_t lr_sel, lr_fx;                   /* (the track before < or >: what < + > locks) */
         uint32_t lrb = 1u << SMK_BTN_LEFT | 1u << SMK_BTN_RIGHT, lrp = pressed & lrb;
         if (lrp && smk_btn_free(SMK_BTN_LEFT) && smk_btn_free(SMK_BTN_RIGHT)) {

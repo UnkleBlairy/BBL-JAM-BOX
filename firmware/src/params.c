@@ -631,9 +631,17 @@ static const page_t PAGES[] = {
     {"AMP", FAM_GLO, SC_GLOBAL, GR_NONE, {G_AMP, G_PAN, 0xFF, 0xFF}, 1},            /* the whole mix's level (ducking, pulsing), pan */
     {"SEQ", FAM_SEQ, SC_TRACK, GR_GBSEQ, {P_SLEN, P_SDIV, P_APROB, 0xFF}},
     {"ARP", FAM_ARP, SC_TRACK, GR_NONE, {P_AHOLD, P_AMODE, P_ARATE, P_ASWING}},   /* ARP MODE RATE FADE (seq.c ARP_*) */   /* LEN SPEED CHANCE TRIG (ui_input.c gbseq_knob) */
+#if BOARD_SMK37
+    /* the Elite (Blair): four tracks a page, K1-K4 their PAN, faders 1-4 their VOL (main.c smk_faders); the third row is
+     * hidden (ui.c page_visible), so the pages after keep their places */
+    {"MIX 1-4", FAM_TRK, SC_TRK, GR_TRK, {MIX_PAN | 0, MIX_PAN | 1, MIX_PAN | 2, MIX_PAN | 3}},
+    {"MIX 5-6", FAM_TRK, SC_TRK, GR_TRK, {MIX_PAN | 4, MIX_PAN | 5, 0xFF, 0xFF}},
+    {"MIX", FAM_TRK, SC_TRK, GR_TRK, {0xFF, 0xFF, 0xFF, 0xFF}},
+#else
     {"MIX 1-2", FAM_TRK, SC_TRK, GR_TRK, {0, MIX_PAN | 0, 1, MIX_PAN | 1}},   /* KNOB k: track id[k]'s level, + MIX_PAN its pan */
     {"MIX 3-4", FAM_TRK, SC_TRK, GR_TRK, {2, MIX_PAN | 2, 3, MIX_PAN | 3}},
     {"MIX 5-6", FAM_TRK, SC_TRK, GR_TRK, {4, MIX_PAN | 4, 5, MIX_PAN | 5}},
+#endif
     {"CLOCK", FAM_TRK, SC_GLOBAL, GR_NONE, {G_BPM, G_SWING, G_CLOCK, 0xFF}},
     /* ACID's (a track playing its ACID: in place of the SEQ page; black keys 8, 9 pick them): the stage picked (a white
      * key): PITCH PULSE GATE OCT; the track's: LEN DIR SPD GATE (ui_input.c acid_knob, ui_gb.c's dials) */

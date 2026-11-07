@@ -380,6 +380,10 @@ static int page_visible(uint32_t i)
 {
     if (i >= NPAGES || fxt_x(&PAGES[i]))                /* (the FX track's pages, a track's) */
         return 0;
+#if BOARD_SMK37
+    if (PAGES[i].graph == GR_TRK && PAGES[i].id[0] == 0xFFu)   /* (the Elite: MIX 1-4, 5-6 only) */
+        return 0;
+#endif
     if (FELUCCA_SIMPLE && PAGES[i].fam == FAM_SEQ)      /* (a track playing its ACID: its pages, not SEQ's; the FX */
         return (PAGES[i].graph == GR_ACID) == (!fxl_sel && acid_on(&trk[song.sel % NTRK]));   /* track: SEQ's) */
     if (PAGES[i].scope != SC_ENGINE)

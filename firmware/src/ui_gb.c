@@ -34,6 +34,9 @@ typedef struct {
     uint8_t thit, tmute;                     /* the track squares (the bottom): bit k track k just hit, is muted */
 #if BOARD_SMK37
     uint8_t klock;                           /* KEY LOCK: the keys' track + 1 (a bar over its square) */
+    uint8_t smix, vshow, vmute;              /* MIX (the Elite): PAN dials with a fader icon (VOL) under each; a value just moved
+                                              * shows in its place (bit k), muted tracks */
+    int16_t vol[4];                          /* .. each fader's level, 0..1000 */
 #endif
     uint16_t brd;                            /* the loop border: how far round (1..960 px, the selected track's loop); 0 stopped */
     uint8_t icon, picon, hit, an;            /* the header's icon and the machine pill's (IC_*, engines.c); a drum just hit; an 808 */
@@ -442,6 +445,53 @@ static void gb_fill(gb_view_t *v)
         v->xf_x = (uint8_t)(xf.pos * 60u / 127u);
         return;
     }
+#if BOARD_SMK37
+    if (v->mixer) {                           /* the Elite's MIX: PAN on the dials, VOL as a fader icon; a value moved ~1 s ago */
+        static int16_t lpan[NTRK], llv[NTRK];    /* shows in the icon's place */
+        static uint32_t tpan[NTRK], tlv[NTRK];
+        static uint8_t seen;
+        v->ring = 4;
+        v->smix = 1;
+        for (k = 0; k < NTRK; k++) {
+            const track_t *t = &trk[k];
+            if (seen && t->p[P_PAN] != lpan[k])
+                tpan[k] = fm1_ms | 1u;
+            if (seen && t->p[P_LEVEL] != llv[k])
+                tlv[k] = fm1_ms | 1u;
+            lpan[k] = t->p[P_PAN];
+            llv[k] = t->p[P_LEVEL];
+        }
+        seen = 1;
+        for (k = 0; k < 4u; k++) {
+            uint32_t tk = pg->id[k] & ~MIX_PAN;
+            const track_t *t;
+            const char *u, *nm;
+            int sp, sl;
+            if (tk >= NTRK)
+                continue;
+            t = &trk[tk];
+            nm = MACHINES[v->tm[tk] % NMACH].pill;
+            for (i = 0; i < 4u && nm[i]; i++)
+                v->lab[k][i] = nm[i];
+            if (tk == song.sel)
+                v->ring = (uint8_t)k;
+            sp = tpan[tk] && (int32_t)(fm1_ms - tpan[tk]) < 1000;
+            sl = tlv[tk] && (int32_t)(fm1_ms - tlv[tk]) < 1000;
+            if (sp && sl)
+                sp = (int32_t)(tpan[tk] - tlv[tk]) > 0, sl = !sp;   /* (the later one) */
+            if (sp || sl) {
+                param_format(&TP[sp ? P_PAN : P_LEVEL], t->p[sp ? P_PAN : P_LEVEL], v->val[k], &u);
+                v->vshow |= (uint8_t)(1u << k);
+            }
+            if (t->p[P_MUTE])
+                v->vmute |= (uint8_t)(1u << k);
+            v->ratio[k] = (int16_t)(RATIO(&TP[P_PAN], t->p[P_PAN]) < 0 ? 0 : RATIO(&TP[P_PAN], t->p[P_PAN]));
+            v->vol[k] = (int16_t)(RATIO(&TP[P_LEVEL], t->p[P_LEVEL]) < 0 ? 0 : RATIO(&TP[P_LEVEL], t->p[P_LEVEL]));
+            v->mask |= (uint8_t)(1u << k);
+        }
+        return;
+    }
+#endif
     if (v->mixer) {                           /* the page's tracks' levels (VOLUME 1-4, 5-6) */
         v->ring = 4;
         for (k = 0; k < 4u; k++) {
@@ -946,6 +996,15 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
         if (text_w(vf, v->val[k]) > 54 || !large_face_has(v->val[k]))
             vf = &AF_M;
         (void)0;                                                  /* (never smaller than AF_M) */
+#if BOARD_SMK37
+        if (v->smix && !((v->vshow >> k) & 1u)) {                 /* MIX: the track's fader, its cap at the VOL */
+            int32_t y0 = 128, h = 52, yc = y0 + h - (int32_t)v->vol[k] * h / 1000;
+            cv_rect(cx - 1, y0, 3, h, dc);
+            cv_rect(cx - 12, yc - 3, 24, 7, dc);
+            if ((v->vmute >> k) & 1u)                             /* (muted: the cap hollow) */
+                cv_rect(cx - 10, yc - 1, 20, 3, bk);
+        } else
+#endif
         if (v->vic[k])                                            /* (SAMPLER's MODE: its icon) */
             gb_icon(cx - 16, 126, 2, v->vic[k], dc);
         else
@@ -1002,6 +1061,10 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
         cv_rect(8 + v->wa, y0 - 2, 3, 1, c);
         cv_rect(8 + v->wb - 2, y0 - 2, 3, 1, c);
     }
+#if BOARD_SMK37
+    if (v->smix)                                                  /* (MIX: no key mode, no machine pill: the faders' room) */
+        return;
+#endif
     const char *nm = v->fx ? "FX" : MACHINES[v->mach % NMACH].pill;
     int32_t pw = (text_w(&AF_M, nm) + 17 + (v->picon ? 20 : 0)) & ~1;
     {                                                             /* what the keys are: left of the pill */
