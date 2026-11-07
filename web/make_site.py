@@ -67,7 +67,7 @@ def main(pkg, version, out):
     model = product.split("_")[0]
     if model != "FM-1":                             # (an SMK build's page: its model's name, no way back to the FM-1's V15)
         for a, b in (("const t = (k) => TEXT[lang][k];", f'const t = (k) => TEXT[lang][k].replace(/FM-1/g, "{model}");'),
-                     ('<details class="pop c1">', '<details class="pop c1" hidden>'),
+                     ('<details class="pop c1">', '<details class="pop c1" style="display:none">'),
                      ("/^FM-1_9\\d\\d$/", f"/^{model}_9\\d\\d$/")):
             if html.count(a) != 1:
                 raise SystemExit(f"index_pkg.html: {a!r} must be there once; update make_site.py")
