@@ -79,6 +79,11 @@ static void hexs(char *b, uint32_t v)
 static void smk_grid(void)
 {
     smk_pad_grid = (uint8_t)(song.grid != 0u);
+    smk_seq_btn = (uint8_t)panel.btn[B_SEQ];
+    smk_enc_off = (uint8_t)(1u << panel.enc[EN_ALGO] | 1u << panel.enc[EN_PRESET]);   /* (Blair: moved by mistake) */
+    smk_fx_track = (uint8_t)fxl_sel;
+    smk_set_route(song.grid == 1u ? 1u : song.grid == 0u ? 2u :              /* SEQ: the pads are steps; KEY: trigs, mutes, */
+                  (song.grid == 6u || song.grid == 7u) && !fxl_sel ? 3u : 0u);   /* .. repeats; PARAM LOCKS: steps + the first whites */
 }
 
 /* the SMK-37 Pro's 4 faders, tracks 1..4, by FADER BANK (ui_input.c smk_fbank), as the MIXER page: A LEVEL,

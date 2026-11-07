@@ -276,6 +276,13 @@ static void gb_ban_fill(gb_view_t *v)
         str_cpy(l2, "TIME ", sizeof l2);
         fmt_int(l2 + 5, st->stime ? st->stime : 40);
         ban_put(v, st->flags & AF_SLIDE ? "SLIDE ON" : "SLIDE OFF", l2);
+#if BOARD_SMK37
+    } else if (v->hint == 1u && !v->note[0]) {    /* SEQ held: the pads (ui_input.c smk_pads_pages) */
+        ban_put(v, "WIGGLE KNOB", "= PARAM");
+        ban_put(v, "PADS 1-4", "= PAGES");
+        ban_put(v, "PINK = LOCKS", "GREEN = ACID");
+        ban_put(v, "WHITE", "= STEPS");
+#endif
     } else if (v->hint == 1u) {                   /* SEQ held */
         ban_put(v, "WHITE KEY", "= LOCKS");
         ban_put(v, "WIGGLE KNOB", "= PARAM");

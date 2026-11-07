@@ -7,6 +7,23 @@
  * Sections: sizes, parameters, voices and engines, tracks and the song, system. */
 #include <stdint.h>
 
+/* what the keys are, by board. The SMK-37 Elite's keybed and pads go their own ways in KEY and SEQ mode (smk_input.h
+ * smk_route): KB_GRID is what the keybed is (0 notes), KEYS_PLAY the keys that play, KEYS_HELD anything held at all,
+ * KB_SLOTS the note sources (the 27 keys + its 6 trig pads), KB_OCT_MUTES OCT+ + a black key = a mute */
+#if BOARD_SMK37
+#define KB_GRID ((uint32_t)(smk_route == 1u || smk_route == 2u ? 0u : song.grid))
+#define KEYS_PLAY fm1_in.play
+#define KEYS_HELD (fm1_in.notes | fm1_in.play | fm1_in.vpads)
+#define KB_SLOTS 33u
+#define KB_OCT_MUTES (!smk_route || smk_route == 3u)
+#else
+#define KB_GRID song.grid
+#define KEYS_PLAY fm1_in.notes
+#define KEYS_HELD fm1_in.notes
+#define KB_SLOTS 27u
+#define KB_OCT_MUTES 1
+#endif
+
 /* ------------------------------------------------------------ sizes --- */
 /* AUDIO_RAM: audio code that runs from RAM, not through the flash's cache: much cheaper for the busiest loops (the reverb went from 14 %
  * to 6 % of the CPU, same sums). It may only call other AUDIO_RAM code (tools/build.py checks) and flash code reaches it through RAMCALL:

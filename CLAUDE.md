@@ -358,6 +358,9 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   it pixelated (the 8-bit look is wanted) and can play the FM-1's USB audio. H hides the controls (OBS).
 
 - SMK-37 Elite controls = the FM-1's by position, not by printed name (Blair: same signal flow, same muscle memory; panel.c PANEL_DEFAULT): top row ARP NOTE-REPEAT SCALE CHORD GLOBE BT = FX SEL ENV LFO EDIT GLO, bottom PATCH PARA FX SEQ SEQ-PLAY SEQ-REC = HOME SAVE ARP SEQ PLAY REC. The Elite's extra controls add to that, never replace it.
+- SMK-37 Elite knobs (Blair, 2026-11-07; panel.c PANEL_DEFAULT): K1-K4 = the screen's four knobs, K7 = SELECT (tempo), K8 = MASTER; K5 K6 do nothing (track and machine: < > and KNOB BANK / FADER BANK).
+- Live recording keeps each note's real length (Blair, 2026-11-07): the step it ends on holds where the key went up, in 16ths (seq.c rec_release, step hit byte; 0 = GATE as before, hand-entered steps).
+- PARAM: leaving it (or another knob / track) puts that knob back to the sound's own value (ui_input.c par_poll; Blair: a cutoff stayed dull).
 - SMK-37 Elite pads (Blair's plan, not built yet): the 16 pads are the step sequencer: press a key on the keyboard, press a pad, that key is baked into the step. Pads can't be steps and triggers at once, so a key command flips them: SEQ mode = the steps run on the pads and the black keys play trigs; trigger mode = bottom row plays the tracks, top row mutes.
 
 ## Workflow (after every change)

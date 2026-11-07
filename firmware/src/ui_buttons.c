@@ -13,6 +13,16 @@ static uint32_t ly_bit(uint32_t l) { return 1u << panel.btn[LY_BTN[l % LAYER_N]]
 static void layer_arm(uint32_t pressed, uint32_t now)
 {
     uint32_t l;
+#if BOARD_SMK37
+    if (ui.ly && LY_BTN[ui.ly % LAYER_N] == B_SEQ)        /* the Elite, SEQ held: another page button takes over (its page */
+        for (l = LAYER_FX; l < LAYER_N; l++)              /* .. opens, SEQ's release is no tap): pages change while picking */
+            if (l != ui.ly && (pressed & ly_bit(l))) {    /* .. PARAM's knob */
+                ui.ly = (uint8_t)l;
+                ui.ly_t0 = (now & ~15u) | 1u | (layer_allowed() ? 0u : LY_DEAD);
+                seq_used = 1;
+                return;
+            }
+#endif
     if (ui.ly)
         return;
     for (l = LAYER_FX; l < LAYER_N; l++)

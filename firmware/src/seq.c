@@ -36,12 +36,12 @@ static const uint16_t SCALE_MASK[] = {
 static uint32_t kb_prev;
 static volatile uint8_t kb_boot_hold;    /* #137: set from power-on to the end of the splash (main.c): the keys sound nothing,
                                           * and one held across its end stays silent until it is let go and pressed again */
-static uint8_t kb_note[27], kb_trk[27];  /* per key: the note it started and on which track */
+static uint8_t kb_note[KB_SLOTS], kb_trk[KB_SLOTS];  /* per key: the note it started and on which track */
 /* SIMPLE: each track's last chord (the notes played together on its keys): the step keys play it and write it into steps, so
  * the root is found by ear, then steps are punched in */
-static uint8_t lastn[NTRK][4], lastc[NTRK], lheld[NTRK], kb_lh[27];   /* (kb_lh: key k counts in lheld) */
+static uint8_t lastn[NTRK][4], lastc[NTRK], lheld[NTRK], kb_lh[KB_SLOTS];   /* (kb_lh: key k counts in lheld) */
 static uint32_t kb_eat;                         /* SIMPLE: keys whose press is silent (the LOAD screen's key: it closed it) */
-static uint8_t kb_g[27];                         /* SIMPLE: key k plays the track's step notes (grid_chord), not its own */
+static uint8_t kb_g[KB_SLOTS];                         /* SIMPLE: key k plays the track's step notes (grid_chord), not its own */
 static uint8_t in_key;                   /* the key (+ 1) whose notes go into input_on now (key_on), 0: none (MIDI IN) */
 static uint8_t kb_vel = 100;             /* 1.5.6 (#84): the keys' velocity (MENU > SELECT VEL, ui_input.c sel_play) */
 /* #191: where each track's held[i] came from, so the arp maps it again as it plays (arp_list: TRN, ROOT, SCALE, QNT as
@@ -194,7 +194,7 @@ static void arp_add(track_t *t, uint32_t note)
          * key, so TRN, ROOT, SCALE and QNT reach the notes the arp holds (arp_list); the octave stays the one it was
          * pressed in. Anything else (MIDI IN) plays as it came, as before */
         uint8_t *hk = held_key[trk_index(t)];
-        hk[t->nheld] = in_key && song.grid != 1u && kb_engine(t, k) < 0
+        hk[t->nheld] = in_key && KB_GRID != 1u && kb_engine(t, k) < 0
                            ? (uint8_t)(in_key | (uint32_t)(song.octave + 3) << 5) : 0u;
         held_dt[trk_index(t)][t->nheld] = (int8_t)(hk[t->nheld] ? (int32_t)note - kb_note[k] : 0);
         t->held[t->nheld++] = (uint8_t)note;
@@ -543,6 +543,8 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
         s->n = 0;                                   /* a fresh step */
         s->flags = 0;
         s->vel = 0;
+        if (FELUCCA_SIMPLE)
+            s->hit = 0;                             /* (its length: rec_release) */
         step_set_nudge(s, FELUCCA_SIMPLE && t->p[P_SQNT] ? 0 : off);   /* (SIMPLE: QUANTIZE ON records on the grid) */
     }
     for (k = 0; k < s->n && s->note[k] != note; k++)
@@ -611,9 +613,33 @@ static void rec_release(track_t *t, uint32_t note)
             t->rh_note[k++] = t->rh_note[i];
     if (k == t->rh_n || (t->rh_n = (uint8_t)k))
         return;                                     /* not one of them, or others still held */
+#if FELUCCA_SIMPLE
+    {   /* SIMPLE: the note plays as long as it was held (Blair: recorded holds came out short). The step it ends on keeps
+         * where in it the key went up, in 16ths (its hit byte, unused here: no DRUM grid; 0 = the GATE, as entered steps) */
+        uint32_t len = t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u;
+        uint32_t cur = step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx);
+        uint32_t pos = t->seq_pos < cur ? t->seq_pos : cur, f = cur ? (pos * 16u + cur / 2u) / cur : 16u;
+        f = f < 1u ? 1u : f > 16u ? 16u : f;
+        if (t->rh_ties) {
+            if (t->seq_idx != t->rh_last)
+                return;
+            if (pos < cur / 2u && t->rh_bak.time == ST_NOTE && t->rh_bak.n) {
+                t->step[t->rh_last] = t->rh_bak;    /* (a note was there: it stays, the hold ends where it starts) */
+                t->step[(t->rh_last + len - 1u) % len].hit = 16;
+            } else {
+                t->step[t->rh_last].hit = (uint8_t)f;
+            }
+        } else if (t->seq_idx == t->rh_start) {
+            t->step[t->rh_start].hit = (uint8_t)f;
+        } else if ((t->seq_idx + 1u) % len == t->rh_start) {
+            t->step[t->rh_start].hit = 1;           /* (let go before its step began: recorded ahead) */
+        }
+    }
+#else
     if (t->rh_ties && t->seq_idx == t->rh_last &&
         t->seq_pos < step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx) / 2u)
         t->step[t->rh_last] = t->rh_bak;            /* released early in it: not held into this step */
+#endif
 }
 
 /* a note into armed track t in the count-in's last eighth: kept for step 1 (cin_flush); once each, 4 per track */
@@ -684,7 +710,9 @@ static __attribute__((noinline)) void perf_key_up(uint32_t k)
 /* SMK-37 Pro: velocity keys and pads. Key k's velocity (a pad: its white key's, smk_input.h) */
 static uint32_t key_vel(uint32_t k)
 {
-    uint32_t v = fm1_in.key_vel[SMK_KEY_F3 + k];
+    uint32_t v = k >= 27u ? smk_pad_vel[8u + k - 27u] :                           /* (27..: the trig pads) */
+                 smk_route == 3u && !key_black(k) ? fm1_in.key_vel[SMK_KW[key_place(k) & 15u]] :   /* (from the lowest C) */
+                 fm1_in.key_vel[SMK_KEY_F3 + k];
     return v ? v : kb_vel;
 }
 #else
@@ -711,11 +739,20 @@ static void key_on(uint32_t k, track_t *t)
     uint32_t n = FELUCCA_SIMPLE && kb_g[k] ? grid_chord(t, kb_chord[k]) : chord_build(t, kb_note[k], kb_chord[k]);
     uint32_t i, mc = trk_midi_ch(trk_index(t)), vel = key_vel(k);
     kb_chn[k] = 0;
+#if BOARD_SMK37
+    in_key = (uint8_t)(k < 27u ? k + 1u : 0u);      /* (a trig pad isn't a key: its notes as they came) */
+#else
     in_key = (uint8_t)(k + 1u);                     /* (the arp keeps the key: arp_add) */
+#endif
     for (i = 0; i < n; i++) {
         uint32_t x = kb_chord[k][i];
-        if (midi_local_held(t, x))
+        if (midi_local_held(t, x)) {
+            if (kb_g[k] && (KB_GRID == 6u || KB_GRID == 7u)) {   /* PARAM, LOCKS: every key plays the same note: the */
+                input_off(t, x);                                 /* .. newest key starts it again (its value, its locks) */
+                input_on(t, x, vel);
+            }
             continue;
+        }
         input_on(t, x, vel);
         midi_out_event(0x09u | (0x90u | mc) << 8 | x << 16 | vel << 24);
     }
@@ -1025,13 +1062,17 @@ static void ext_keys_block(void)
             }
             continue;
         }
-        if (ext_note[k] || kb_boot_hold || kb_asleep || song.grid)
+        if (ext_note[k] || kb_boot_hold || kb_asleep || KB_GRID)
             continue;
         n = kb_map(&trk[sel], (uint32_t)((int32_t)k - (int32_t)SMK_KEY_F3));
         if (n == KB_SILENT)
             continue;
         ext_note[k] = (uint8_t)(n + 1u);
         ext_trk[k] = (uint8_t)sel;
+        if (!lheld[sel])                                 /* (the note a new step gets, as the other keys) */
+            lastc[sel] = 0;
+        if (lastc[sel] < 4u)
+            lastn[sel][lastc[sel]++] = (uint8_t)n;
         mc = trk_midi_ch(sel);
         input_on(&trk[sel], n, v);
         midi_out_event(0x09u | (0x90u | mc) << 8 | n << 16 | v << 24);
@@ -1042,12 +1083,75 @@ static void ext_keys_block(void)
 /* OCT+ held and one of the first six black keys (the track keys): that track's mute. A tap toggles it; held (350 ms) it is only for as
  * long as the key is down */
 static uint32_t mt_t0[NTRK];
+#if BOARD_SMK37
+/* SMK-37 Elite, KEY mode: the pads. Bottom row 1..6 play tracks 1..6 (the track's step notes, as the FM-1's black keys in
+ * SEQ mode) and select it (Blair: a tap moves to the track, ui_input.c smk_pad_sel), top row 1..6 their mutes (a tap latches, held only while held), pads 7, 8 the
+ * repeats: top 1/8 1/16, bottom 1/32 REV. OCT+ held + a trig pad = go to that track silently. A press
+ * is ended by its own release, whatever the mode is by then */
+static volatile uint8_t smk_pad_sel;                    /* a track to go to (+ 1), for ui_input */
+static volatile uint8_t smk_all_say;                    /* a track gone in or out of ALL (+ 1): ui_input's pop-up */
+static __attribute__((noinline)) void pads_block(void)
+{
+    static uint16_t prev, dead, all;
+    uint32_t cur = fm1_in.vpads & 0xFFFFu, ch = cur ^ prev, p;
+    if (!ch)
+        return;
+    prev = (uint16_t)cur;
+    for (p = 0; p < 16u; p++) {
+        uint32_t bit = 1u << p, down = cur & bit, i = p & 7u, k = 27u + i;
+        if (!(ch & bit))
+            continue;
+        if (!down && ((dead | all) & bit)) {
+            dead &= (uint16_t)~bit;
+            all &= (uint16_t)~bit;
+            continue;
+        }
+        if (down && (smk_pad_all & bit)) {
+            all |= (uint16_t)bit;
+            song.g[G_A_OUT] ^= (int16_t)(1u << i);
+            smk_all_say = (uint8_t)(i + 1u);
+            continue;
+        }
+        if (down && (kb_boot_hold || kb_asleep)) {
+            dead |= (uint16_t)bit;
+            continue;
+        }
+        if (i >= NTRK) {                                /* PF_R8, PF_R16, PF_R32, PF_REV */
+            perf_press((p < 8u ? 0u : 2u) + i - NTRK, down != 0u);
+        } else if (p < 8u) {
+            if (down) {
+                mt_prev[i] = (uint8_t)trk[i].p[P_MUTE];
+                mt_t0[i] = fm1_ms;
+                trk[i].p[P_MUTE] = (int16_t)!mt_prev[i];
+            } else if (fm1_ms - mt_t0[i] > 350u) {
+                trk[i].p[P_MUTE] = (int16_t)mt_prev[i];
+            }
+        } else if (down) {
+            uint8_t c[4];
+            smk_pad_sel = (uint8_t)(i + 1u);
+            if (kb_octup) {
+                mt_used = 1;                            /* (its release: no octave) */
+                dead |= (uint16_t)bit;
+                continue;
+            }
+            kb_trk[k] = (uint8_t)i;
+            kb_g[k] = 1;
+            grid_chord(&trk[i], c);
+            kb_note[k] = c[0];
+            key_on(k, &trk[i]);
+        } else {
+            key_off(k, &trk[kb_trk[k] % NTRK]);
+        }
+    }
+}
+#endif
 static void keyboard_block(void)
 {
-    uint32_t cur = fm1_in.notes, ch, k;
+    uint32_t cur = KEYS_PLAY, ch, k;
     uint32_t mute;
 #if BOARD_SMK37
     ext_keys_block();
+    pads_block();
 #endif
     ch = cur ^ kb_prev;                          /* keys also sound while entering steps */
     if (!ch)
@@ -1059,7 +1163,7 @@ static void keyboard_block(void)
         kb_prev = cur;
         return;
     }
-    mute = song.grid == 4u || song.grid == 5u ? ~0u : 0u;   /* the keys that never sound here (PERF, SAVE) */
+    mute = KB_GRID == 4u || KB_GRID == 5u ? ~0u : 0u;   /* the keys that never sound here (PERF, SAVE) */
     for (k = 0; k < 27u; k++) {
         if (!((ch >> k) & 1u))
             continue;
@@ -1070,15 +1174,15 @@ static void keyboard_block(void)
                 kb_note[k] = KB_SILENT;
                 continue;
             }
-            kb_g[k] = (uint8_t)(song.grid == 1u || song.grid == 7u || (song.grid == 6u && (key_black(k) || par_id != 0xFFu)) ||
-                                (song.grid == 8u && key_black(k)));
-            if ((song.grid == 1u || song.grid >= 6u) && key_black(k) && key_place(k) < NTRK)
+            kb_g[k] = (uint8_t)(KB_GRID == 1u || KB_GRID == 7u || (KB_GRID == 6u && (key_black(k) || par_id != 0xFFu)) ||
+                                (KB_GRID == 8u && key_black(k)));
+            if ((KB_GRID == 1u || KB_GRID >= 6u) && key_black(k) && key_place(k) < NTRK)
                 kb_trk[k] = (uint8_t)key_place(k);          /* the step keys: black key n plays track n */
             if (kb_asleep) {                      /* (SCREEN OFF: the wake press is swallowed) */
                 kb_note[k] = KB_SILENT;
                 continue;
             }
-            if (kb_octup && key_black(k) && key_place(k) < NTRK) {
+            if (KB_OCT_MUTES && kb_octup && key_black(k) && key_place(k) < NTRK) {
                 uint32_t tr = key_place(k);
                 kb_note[k] = KB_SILENT;
                 kb_layer |= 1u << k;
@@ -1089,13 +1193,13 @@ static void keyboard_block(void)
                 mt_used = 1;
                 continue;
             }
-            if (fxl_sel && song.grid == 1u && key_black(k) && key_place(k) < NTRK && (cur & key7_bit())) {   /* black key 7 held: the track in or out of ALL, silent */
+            if (fxl_sel && KB_GRID == 1u && key_black(k) && key_place(k) < NTRK && (cur & key7_bit())) {   /* black key 7 held: the track in or out of ALL, silent */
                 kb_note[k] = KB_SILENT;
                 kb_layer |= 1u << k;
                 song.g[G_A_OUT] ^= (int16_t)(1u << key_place(k));
                 continue;
             }
-            if (song.grid == 4u && !key_black(k) && key_place(k) >= 12u && key_place(k) < 16u) {   /* PERF: the beat repeat keys */
+            if (KB_GRID == 4u && !key_black(k) && key_place(k) >= 12u && key_place(k) < 16u) {   /* PERF: the beat repeat keys */
                 uint32_t e = key_place(k) - 12u;                    /* PF_R8, PF_R16, PF_R32, PF_REV */
                 kb_note[k] = KB_SILENT;
                 kb_layer |= 1u << k;
@@ -1103,36 +1207,36 @@ static void keyboard_block(void)
                 perf_press(e, 1);
                 continue;
             }
-            if (song.grid == 6u && key_black(k) && kb_seqdn) {   /* PARAM: SEQ + black key 1..4 picks the knob */
+            if (KB_GRID == 6u && key_black(k) && kb_seqdn) {   /* PARAM: SEQ + black key 1..4 picks the knob */
                 kb_note[k] = KB_SILENT;
                 kb_layer |= 1u << k;
                 continue;
             }
-            if (song.grid == 6u && !key_black(k) && par_id != 0xFFu) {   /* PARAM: the key is a value */
+            if (KB_GRID == 6u && !key_black(k) && par_id != 0xFFu) {   /* PARAM: the key is a value */
                 uint8_t c[4];
                 kb_note[k] = par_key(k, &trk[kb_trk[k]]) ? (grid_chord(&trk[kb_trk[k]], c), c[0]) : KB_SILENT;
                 if (kb_note[k] == KB_SILENT) {
                     kb_layer |= 1u << k;
                     continue;
                 }
-            } else if (song.grid == 8u && !key_black(k)) {   /* ACID: a stage (ui_input.c acid_keys); its note when it */
+            } else if (KB_GRID == 8u && !key_black(k)) {   /* ACID: a stage (ui_input.c acid_keys); its note when it */
                 kb_note[k] = (uint8_t)acid_key(k, &trk[kb_trk[k]]);   /* .. isn't playing */
                 if (kb_note[k] == KB_SILENT) {
                     kb_layer |= 1u << k;
                     continue;
                 }
-            } else if (song.grid == 7u && !key_black(k) && key_place(k) >= KIT_KEYS) {   /* (LOCKS: keys 9..16 nothing) */
+            } else if (KB_GRID == 7u && !key_black(k) && key_place(k) >= KIT_KEYS) {   /* (LOCKS: keys 9..16 nothing) */
                 kb_note[k] = KB_SILENT;
                 kb_layer |= 1u << k;
                 continue;
-            } else if (song.grid == 7u && !key_black(k)) {   /* KIT: the key's locks, the track's step notes */
+            } else if (KB_GRID == 7u && !key_black(k)) {   /* KIT: the key's locks, the track's step notes */
                 uint8_t c[4];
                 kit_key(k, &trk[kb_trk[k]]);
                 grid_chord(&trk[kb_trk[k]], c);
                 kb_note[k] = c[0];
             } else if ((mute >> k) & 1u)          /* NAME (ui_name.c): every key types, none sounds; SONG: A..D */
                 kb_note[k] = KB_SILENT;
-            else if (song.grid == 1u || (song.grid >= 6u && key_black(k)))             /* the DRUM grid: a lane key plays its lane, the rest are the UI's */
+            else if (KB_GRID == 1u || (KB_GRID >= 6u && key_black(k)))             /* the DRUM grid: a lane key plays its lane, the rest are the UI's */
                 kb_note[k] = grid_key_note(k);
             else
                 kb_note[k] = (uint8_t)kb_map(&trk[kb_trk[k]], k);
@@ -1336,6 +1440,8 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     if (s->time == ST_TIE) {
         if (t->seq_n) {
             t->seq_off = gate + period / 2u;
+            if (FELUCCA_SIMPLE && s->hit)           /* (a recorded hold: it ends where the key went up) */
+                t->seq_off = step_samples(t, period, idx) * s->hit / 16u;
             t->seq_hold = (s->flags & SF_SLIDE) != 0 || next_tie;   /* slides and ties hold at any GATE / swing */
         }
         return;
@@ -1346,6 +1452,10 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     }
     if (FELUCCA_SIMPLE && arp_am(t))                /* SIMPLE, ARP on: the step's notes held all through it (its ratchet) */
         gate = step_samples(t, period, idx) - 1u;
+    else if (FELUCCA_SIMPLE && s->hit && s->n) {    /* a recorded note: as long as it was held (from its NUDGE to the key up) */
+        int32_t q = (int32_t)s->hit - step_nudge(s);
+        gate = step_samples(t, period, idx) * (uint32_t)(q < 1 ? 1 : q) / 16u;
+    }
     if (hits > 1u) {                                /* RATCH: the gate of a part, no slide or tie out */
         gate = step_samples(t, period, idx) / hits * (uint32_t)t->p[P_SGATE] / 128u;
         if (!(skip & SEQ_REP))

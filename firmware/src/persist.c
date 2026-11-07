@@ -68,7 +68,7 @@ static void persist_boot(void)                    /* before settings_init / pane
 static int autosave_quiet(void)
 {
     uint32_t k, i;
-    if (transport_busy() || fm1_in.notes || fm1_in.buttons)
+    if (transport_busy() || KEYS_HELD || fm1_in.buttons)
         return 0;
     for (k = 0; k < NTRK; k++)
         for (i = 0; i < NVOICE; i++)

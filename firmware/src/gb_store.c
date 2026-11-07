@@ -926,7 +926,7 @@ static void jam_poll(void)
     if (!flash_ok)
         return;
     /* saved by hand (SAVE + OCT+): once stopped and let go, a tail or not: that cut is asked for */
-    force = jam_force && !transport_busy() && !fm1_in.notes && !fm1_in.buttons;
+    force = jam_force && !transport_busy() && !KEYS_HELD && !fm1_in.buttons;
     if (!force && (!autosave_quiet() || !sound_gone())) {   /* (a held reverb or an endless delay: not until it dies away) */
         jam_q0 = 0;
         return;

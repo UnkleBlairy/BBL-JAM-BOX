@@ -88,7 +88,7 @@ static int clip_paste_ready(void);                      /* (below: copy / paste 
 /* SIMPLE: what a held button does (gb_hint): SEQ, OCT+ (not under a dialog, SAVE, PERF's own keys) */
 /* SEQ held TM_MS: picking PARAM / LOCKS (seq_pick), as LFO's DEST: it stays when let go (the pages can change) until a
  * knob turned (PARAM for it, seq_knob), a white key (LOCKS, seq_white), or SEQ tapped (cancel: seq_eat, no toggle) */
-static uint8_t seq_pick, seq_eat;
+static uint8_t seq_pick, seq_eat, seq_used;            /* seq_used: this hold of SEQ has picked already: picking doesn't come back over it */
 static int sl_pop(void);
 static void hint_poll(void)
 {
@@ -97,13 +97,21 @@ static void hint_poll(void)
     uint32_t i, h = 0;
     for (i = 0; i < 2u; i++) {
         uint32_t dn = (fm1_in.buttons >> panel.btn[HB[i]]) & 1u;
-        if (!dn)
+        if (!dn) {
             t0[i] = 0;
-        else if (!t0[i])
+            if (i == 0u)
+                seq_used = 0;
+        } else if (!t0[i])
             t0[i] = fm1_ms | 1u;
         else if (i == 0u) {                             /* SEQ: picking */
-            if (!seq_pick && !seq_eat && (int32_t)(fm1_ms - t0[i]) >= (int32_t)TM_MS && !ui.confirm && !gbsv_keys_on()) {
+#if BOARD_SMK37
+            if (!h && !seq_used && smk_seq_pads && (int32_t)(fm1_ms - t0[i]) >= (int32_t)TM_MS)
+                h = 1;                                  /* (the Elite: the pads' hint, no picking: SEQ + pad 5..8) */
+            continue;
+#endif
+            if (!seq_pick && !seq_eat && !seq_used && (int32_t)(fm1_ms - t0[i]) >= (int32_t)TM_MS && !ui.confirm && !gbsv_keys_on()) {
                 seq_pick = 1;
+                seq_used = 1;
                 layer_kill();                           /* (its release: no tap) */
             }
         } else if (!h && (int32_t)(fm1_ms - t0[i]) >= (int32_t)HINT_MS && !ui.confirm && !gbsv_keys_on()) {   /* (signed: t0 is | 1) */
@@ -211,7 +219,7 @@ static void cla_poll(uint32_t pressed)
     }
     if (!t0 || cla_st >= 2u || (int32_t)(fm1_ms - t0) < (int32_t)CLA_MS)
         return;
-    if ((fm1_in.buttons & ~(1u << dn)) || fm1_in.notes || tm_dn || ui.home || ui.confirm) {
+    if ((fm1_in.buttons & ~(1u << dn)) || KEYS_HELD || tm_dn || ui.home || ui.confirm) {
         t0 = 0;                                         /* (OCT- with something else: not this) */
         return;
     }
@@ -702,7 +710,7 @@ static int idle_leds(void)
 {
     int due = (ui_idle & 1u) && !(ui_prefs & PREF_ANIM_OFF) && !song.playing && !seq_counting() &&
               !song.rec && !transport_req && !ui.confirm && !ui.uboot &&
-              !(fm1_in.notes | fm1_in.buttons) && !panel_moved && !play_leds() && fm1_ms - scrn.idle >= IDLE_LEDS_MS;
+              !(KEYS_HELD | fm1_in.buttons) && !panel_moved && !play_leds() && fm1_ms - scrn.idle >= IDLE_LEDS_MS;
     if (!due) {
         if (fm1_led_idle_on())
             fm1_led_anim_stop();
@@ -720,7 +728,7 @@ static uint32_t key_leds(uint32_t *br)                 /* (*br: a layer's keys t
     uint32_t c;
     if (br)
         *br = 0;
-    c = gbsv_keys_on() ? gbsv_leds() : sgrid_on() ? sgrid_leds(br) : par_on() ? par_leds() | (fm1_in.notes & ~kb_layer) :
+    c = gbsv_keys_on() ? gbsv_leds() : steps_on() ? sgrid_leds(br) : par_on() ? par_leds() | (fm1_in.notes & ~kb_layer) :
         kit_on() ? kit_leds() | (fm1_in.notes & ~kb_layer) :
         acid_kon() ? acid_leds(br) :
                  (fm1_in.notes & ~kb_layer) | play_leds() | step_leds() | (pm_page() ? pm_leds() : 0u);
@@ -771,6 +779,47 @@ static int smk_btn_free(uint32_t id)
  * in the theme's colour: lit full, breathing dark .. full and back (~1.1 s, as fm1_input.h), the mid level (nm: the
  * grid's beats, the scale's root) a quarter, the glow of a key that does something (og: the DRUM grid's lanes, sg:
  * SCALE LEDS) a sixteenth; the other keys' idle glow is off: off is off on the pads */
+static void smk_pad_rgb(uint32_t pad, uint32_t c, uint32_t lv)   /* a pad in an RGB565 colour, lv of 256 */
+{
+    uint32_t r = (c >> 11) << 3 | (c >> 13), g = ((c >> 5) & 0x3Fu) << 2 | ((c >> 9) & 3u), b = (c & 0x1Fu) << 3 | ((c >> 2) & 7u);
+    padled_set(pad, (uint8_t)(r * lv >> 8), (uint8_t)(g * lv >> 8), (uint8_t)(b * lv >> 8));
+}
+/* KEY mode: top row the mutes (lit = not muted), bottom row the trigs (the selected track bright, a hit white), pads
+ * 7, 8 the repeats (white, full while held) */
+static void smk_pads_key(void)
+{
+    static const uint8_t RP[4] = {6, 7, 14, 15};
+    uint32_t i;
+    for (i = 0; i < NTRK; i++) {
+        uint32_t h = trk_hit_ms[i];
+        smk_pad_rgb(i, trk[i].p[P_MUTE] ? 0u : gb_col[i], 256u);
+        if (h && (int32_t)(fm1_ms - h) < 90)
+            smk_pad_rgb(8u + i, 0xFFFFu, 256u);
+        else
+            smk_pad_rgb(8u + i, gb_col[i], i == song.sel && !fxl_sel ? 256u : 48u);
+    }
+    for (i = 0; i < 4u; i++)
+        smk_pad_rgb(RP[i], 0xFFFFu, (perf_held >> i) & 1u ? 256u : 16u);
+}
+static uint32_t sq_len(void);
+/* SEQ held: pads 1..4 the pages where the pads are steps (the one shown full, one in use a quarter, one that would be
+ * added a glimmer), pads 5..7 the modes in their colours, breathing (the one it is in: lit): PINK LOCKS, GREEN ACID,
+ * WHITE the steps (gb_ban_fill says so); PARAM is SEQ held + a knob turned */
+#define SMK_MODE_COLS {GB_RGB(255, 92, 170), GB_RGB(72, 220, 110), GB_RGB(255, 255, 255), 0}
+static void smk_pads_pages(uint32_t th, uint32_t br)
+{
+    static const uint16_t MC[4] = SMK_MODE_COLS;
+    uint32_t i, len = sq_len(), steps = smk_route == 1u || smk_route == 3u;
+    uint32_t cur = ui.sgrid == 3u ? 0u : ui.sgrid == 4u ? 1u : ui.sgrid == 1u ? 2u : 4u;
+    for (i = 0; i < 16u; i++) {
+        if (i < 4u)
+            smk_pad_rgb(i, th, !steps ? 0u : i == ui.bank ? 256u : i * 16u < len ? 64u : 12u);
+        else if (i < 7u)
+            smk_pad_rgb(i, MC[i - 4u], i - 4u == cur ? 256u : br + 2u);
+        else
+            smk_pad_rgb(i, 0u, 0u);
+    }
+}
 static void smk_leds(const uint8_t *nl, const uint8_t *nb, const uint8_t *nm, const uint8_t *og, const uint8_t *sg)
 {
     uint32_t c, th = T_THEME, br = (fm1_ms >> 2) & 0xFFu;
@@ -785,6 +834,13 @@ static void smk_leds(const uint8_t *nl, const uint8_t *nb, const uint8_t *nm, co
         uint32_t lv = nl[id] ? 256u : nb[id] ? br + 2u : nm[id] ? 64u : og[id] | sg[id] ? 16u : 0u;
         padled_set(SMK_PAD_OF_WHITE(c), (uint8_t)(r * lv >> 8), (uint8_t)(g * lv >> 8), (uint8_t)(b * lv >> 8));
     }
+    if (smk_seq_pads && ((fm1_in.buttons >> panel.btn[B_SEQ]) & 1u))
+        smk_pads_pages(th, br);
+    else if (smk_route == 2u)
+        smk_pads_key();
+    if (smk_route && fxl_sel && ((fm1_in.buttons >> SMK_BTN_RIGHT) & 1u))
+        for (c = 0; c < NTRK; c++)                      /* > held, the FX track: the tracks that follow ALL */
+            smk_pad_rgb(8u + c, (song.g[G_A_OUT] >> c) & 1 ? 0u : gb_col[c], 256u);
 }
 #endif
 
@@ -1201,7 +1257,7 @@ static uint64_t gbs_held(void)
 {
     uint32_t k, len = sq_len(), b;
     uint64_t m = 0;
-    if (!sgrid_on())
+    if (!steps_on())
         return 0;
     b = gbs_base();
     for (k = 0; k < 27u; k++) {
@@ -1313,7 +1369,7 @@ static struct { uint8_t full, nl, lid[CLIP_LK]; int8_t lv[CLIP_LK]; step_t st; }
 static int clip_key(uint32_t *kp)                        /* the one step key held: its key, 1 */
 {
     uint32_t k, n = 0, len = (uint32_t)TSEL->p[P_SLEN];
-    if (!sgrid_on() || fxl_on())
+    if (!steps_on() || fxl_on())
         return 0;
     for (k = 0; k < 27u; k++)
         if (((fm1_in.notes >> k) & 1u) && !key_black(k) && gbs_base() + key_place(k) < len) {
@@ -1393,6 +1449,25 @@ static void par_poll(void)
         }
     }
     par_id = (uint8_t)id;
+    {   /* the knob PARAM sets goes back to the sound's own value when PARAM ends (or moves to another knob / track):
+         * the keys' values were for playing, not to keep (Blair: a cutoff left dull) */
+        static uint8_t pv_id = 0xFFu, pv_t;
+        static int16_t pv_v;
+        if (id != pv_id || (id != 0xFFu && pv_t != song.sel)) {
+            if (pv_id != 0xFFu) {
+                track_t *t = &trk[pv_t % NTRK];
+                uint32_t tk = pv_t % NTRK;
+                if ((motion_base_valid >> tk) & 1u)
+                    motion_base[tk][pv_id] = pv_v;      /* (playing: the sound's own) */
+                *motion_vp(t, pv_id) = pv_v;
+                ui.force = 1;
+            }
+            pv_id = (uint8_t)id;
+            pv_t = (uint8_t)song.sel;
+            if (id != 0xFFu)
+                pv_v = motion_base_value(TSEL, id);
+        }
+    }
 }
 /* SIMPLE, SEQ held (not under a dialog, SAVE or PERF): + a knob = PARAM for that knob, + a white key = LOCKS (its release
  * is then no tap) */
@@ -1410,6 +1485,7 @@ static void seq_white(uint32_t notes)
         if (((notes >> k) & 1u) && !key_black(k)) {
             layer_kill();
             seq_pick = 0;
+            seq_used = 1;
             if (ui.sgrid != 3u) {
                 ui.sgrid = 3;                           /* (the key then plays as a LOCKS key, this same pass) */
                 ui.force = 1;
@@ -1423,6 +1499,7 @@ static int seq_knob(uint32_t k)
     if (!seq_dn())
         return 0;
     layer_kill();
+    seq_used = 1;
     id = !ui.home && lock_page_ok(ui.page) ? lock_pid(cur_page(), k) : 0xFFu;
     if (id == 0xFFu || id == P_E7 || id >= MOTION_N)    /* (a knob PARAM can't take: the turn does nothing) */
         return 1;
@@ -1472,7 +1549,7 @@ static struct { uint32_t t0; uint8_t k; } gpk;
 static int gbs_page_held(void)                           /* the page key held (its page), -1 none */
 {
     uint32_t k;
-    if (!sgrid_on())
+    if (!steps_on())
         return -1;
     for (k = 0; k < 27u; k++)
         if (((fm1_in.notes >> k) & 1u) && key_black(k) && key_place(k) >= GBS_PG)
@@ -1485,7 +1562,7 @@ static void gbs_page_poll(void)                          /* every input pass */
     int16_t *lp = sq_lenp();
     if (!gpk.t0)
         return;
-    if (!((fm1_in.notes >> gpk.k) & 1u) || !sgrid_on()) {
+    if (!((fm1_in.notes >> gpk.k) & 1u) || !steps_on()) {
         gpk.t0 = 0;
         return;
     }
@@ -1527,6 +1604,48 @@ static void gbs_page_del(uint32_t pg)                    /* page pg and the ones
     ui_message(pg == 1u ? "PAGE 2 DELETED" : pg == 2u ? "PAGE 3 DELETED" : "PAGE 4 DELETED");
     ui.force = 1;
 }
+#define SMK_PG_DBL_MS 350u
+#if BOARD_SMK37
+static uint64_t gbs_held(void);
+/* PARAM, LOCKS: steps held + one of the first white keys = the key's value (PARAM) or its locks (LOCKS) on them */
+static void smk_bake(uint32_t kw)
+{
+    track_t *t = TSEL;
+    uint64_t h = gbs_held();
+    uint32_t k, p = 16u, i, j;
+    if (!kw || !h)
+        return;
+    for (k = 0; k < 27u && p == 16u; k++)
+        if (((kw >> k) & 1u) && !key_black(k))
+            p = key_place(k);
+    if (p >= 16u)
+        return;
+    if (kit_on()) {
+        const kit_key_t *kk = &kit[song.sel][p];
+        if (p >= KIT_KEYS)
+            return;
+        if (!kk->n) {
+            ui_message("KEY HAS NO LOCKS");
+            return;
+        }
+        for (i = 0; i < NSTEP; i++)
+            if ((h >> i) & 1u)
+                for (j = 0; j < kk->n; j++)
+                    (void)motion_set_lock(t, i, kk->id[j], kk->v[j]);
+        ui_message("KEY LOCKS ON STEP");
+    } else if (par_on() && par_id != 0xFFu) {
+        int16_t v = (int16_t)(par_lo + (int32_t)(par_hi - par_lo) * (int32_t)p / 15);
+        for (i = 0; i < NSTEP; i++)
+            if ((h >> i) & 1u)
+                (void)motion_set_lock(t, i, par_id, v);
+        ui_message("STEP LOCKED");
+    } else {
+        return;
+    }
+    gbs_keep();                                         /* (they stay when let go) */
+    ui.force = 1;
+}
+#endif
 static void sgrid_keys(uint32_t pressed)
 {
     uint32_t k, len = sq_len();
@@ -1537,6 +1656,21 @@ static void sgrid_keys(uint32_t pressed)
         if (key_black(k)) {
             if (p >= GBS_PG && !kb_octup) {             /* black keys 8..11: the page of steps shown; one */
                 uint32_t pg = p - GBS_PG;                       /* past LEN adds it (LEN to its end) */
+#if BOARD_SMK37
+                static uint32_t pg_t;                   /* a page pad pressed twice quickly = that page and those after it gone */
+                static uint8_t pg_last;
+                seq_pick = 0;
+                if ((fm1_in.buttons >> panel.btn[B_SEQ]) & 1u)
+                    seq_eat = 1;                        /* (SEQ + a pad: SEQ's release is no tap, no picking) */
+                if (pg * 16u < len && pg_t && pg_last == pg && (int32_t)(fm1_ms - pg_t) < (int32_t)SMK_PG_DBL_MS) {
+                    pg_t = 0;
+                    gbs_page_del(pg);
+                    len = sq_len();
+                    continue;
+                }
+                pg_t = pg * 16u < len ? fm1_ms | 1u : 0u;   /* (the press that adds a page doesn't count) */
+                pg_last = (uint8_t)pg;
+#endif
                 if (pg * 16u >= len) {
                     int16_t *lp = sq_lenp(), was = *lp;
                     *lp = (int16_t)((pg + 1u) * 16u);
@@ -1666,7 +1800,7 @@ static uint64_t lock_held(void)
     const track_t *t = TSEL;
     uint32_t k, len = (uint32_t)t->p[P_SLEN], keys = fm1_in.notes & ~kb_layer, b;
     uint64_t m = 0;
-    if (sgrid_on()) {
+    if (steps_on()) {
         if (ui.home || !keys || !lock_page_ok(ui.page))
             return 0;
         ui.plk_src = (uint8_t)(ui.page + 1u);           /* (the page shown: lock_id) */
@@ -1744,7 +1878,11 @@ static void lock_turn(uint32_t k, int32_t s, uint64_t held)
 /* SIMPLE, KIT (seq.c kit_*): the white keys held (their places, bit p) */
 static uint32_t kit_held(void)
 {
+#if BOARD_SMK37
+    uint32_t k, m = 0, keys = (smk_route == 3u ? fm1_in.kw : fm1_in.notes) & ~kb_layer;
+#else
     uint32_t k, m = 0, keys = fm1_in.notes & ~kb_layer;
+#endif
     if (!kit_on())
         return 0;
     for (k = 0; k < 27u; k++)
@@ -1948,6 +2086,11 @@ static void trk_mode_poll(void)
         trk_oct[last] = (int8_t)song.octave;
         song.octave = trk_oct[song.sel % NTRK];
     }
+#if BOARD_SMK37
+    last = song.sel;                                    /* (Elite: the mode stays as it is when the track changes; the octave is the track's) */
+    (void)m;
+    return;
+#endif
     m = trk_sg[song.sel % NTRK];
     if (m >= 3u && m <= 5u) {
         if (ui.sgrid != m - 1u) { ui.sgrid = (uint8_t)(m - 1u); ui.force = 1; }
@@ -2385,7 +2528,12 @@ static void ui_input(void)
         ui.rec_t0 |= 2u;                                /* (REC is a page button: its tap is layer_tap's) */
     oct = oct_taps(pressed, ui.confirm != 0);
     lytap = layer_gesture();
+#if BOARD_SMK37
+    (void)smk_key_edges();                              /* (the Elite: SEQ + pad 6 is LOCKS, not SEQ + a white key) */
+    smk_seq_pads = (uint8_t)(!ui.confirm && !gbsv_keys_on() && !pm_page() && !pm_down());
+#else
     seq_white(notes);
+#endif
     par_poll();
     song.grid = (uint8_t)keys_mode();                 /* (a dialog: the keys play again) */
     if (rec == BT_TAP && !ui.confirm)
@@ -2481,6 +2629,7 @@ static void ui_input(void)
             if (FELUCCA_SIMPLE && b == B_OCTUP && seq_dn() && !fxl_sel) {   /* SEQ held / picking + OCT+: ACID mode, */
                 layer_kill();                           /* .. the track playing its ACID, the stage's page */
                 seq_pick = 0;
+                seq_used = 1;
                 ui.sgrid = 4;
                 acid_of(song.sel)->play = 1;
                 acid_page(0);
@@ -2494,6 +2643,19 @@ static void ui_input(void)
             }
             if (b == B_OCTDN)
                 cla_oct = (int8_t)song.octave;
+#if BOARD_SMK37
+            if (b == B_OCTDN && smk_route == 2u && ((fm1_in.vpads >> 8) & 0x3Fu)) {   /* a trig pad held: its track's sound */
+                uint32_t hk = 0;                         /* back to the machine's starting sound (as a track key + OCT- in SEQ) */
+                while (!((fm1_in.vpads >> (8u + hk)) & 1u))
+                    hk++;
+                apply_preset_to(&trk[hk], trk_machine(&trk[hk])->preset);
+                machine_defaults(&trk[hk]);
+                lastc[hk] = 0;
+                ui_message("SOUND RESET");
+                ui.force = 1;
+                break;
+            }
+#endif
             if (FELUCCA_SIMPLE && b == B_OCTDN && page_btn_reset())   /* a page button held: its page back to the start */
                 break;
             if (FELUCCA_SIMPLE && b == B_OCTDN && pm_h.n == 1u) {   /* a macro key held (alone): OCT- empties it */
@@ -2530,7 +2692,7 @@ static void ui_input(void)
             }
             if (FELUCCA_SIMPLE && b == B_OCTUP && !sgrid_on())
                 break;                                   /* SIMPLE: OCT+ is a tap (the octave, on release) or a hold (the setup values) */
-            if (FELUCCA_SIMPLE && sgrid_on()) {          /* the step keys: OCT- clears the track's steps, OCT- + OCT+ every track's */
+            if (FELUCCA_SIMPLE && steps_on()) {          /* the step keys: OCT- clears the track's steps, OCT- + OCT+ every track's */
                 uint32_t other = b == B_OCTDN ? B_OCTUP : B_OCTDN, a, i2, all = (fm1_in.buttons >> panel.btn[other]) & 1u;
                 if (b == B_OCTDN && !fxl_on()) {        /* a track key held (black 1..6): its sound back to its */
                     uint32_t k2, hk = NTRK;             /* machine's starting sound (the steps, mix, SEQ, ARP stay) */
@@ -2607,6 +2769,46 @@ static void ui_input(void)
         alt_mode = 0;                                   /* (SIMPLE: no second sets) */
     }
     par_poll();
+#if BOARD_SMK37
+    if (smk_all_say) {                                   /* > + a trig pad: in or out of ALL */
+        char am[20] = "TRACK 1 ";
+        uint32_t n = smk_all_say - 1u;
+        smk_all_say = 0;
+        am[6] = (char)('1' + n);
+        str_cpy(am + 8, (song.g[G_A_OUT] >> n) & 1 ? "OUT OF ALL" : "IN ALL", sizeof am - 8u);
+        ui_message(am);
+        ui.force = 1;
+    }
+    if (smk_mode_req) {                                  /* SEQ held + pad 5..7: LOCKS ACID, the steps (PARAM: SEQ + a knob) */
+        uint32_t m = smk_mode_req;
+        smk_mode_req = 0;
+        seq_eat = 1;                                    /* (SEQ's release: no tap) */
+        seq_used = 1;
+        seq_pick = 0;
+        layer_kill();
+        if (fxl_sel && m < 4u) {
+            ui_message("TRACKS ONLY");
+        } else if (m == 2u) {
+            ui.sgrid = 3;
+        } else if (m == 3u) {
+            ui.sgrid = 4;
+            acid_of(song.sel)->play = 1;
+            acid_page(0);
+        } else {
+            if (ui.sgrid == 4u)
+                acid_of(song.sel)->play = 0;            /* (back to its steps) */
+            ui.sgrid = 1;
+        }
+        ui.force = 1;
+    }
+    if (smk_pad_sel) {                                   /* a trig pad tapped: go to that track */
+        uint32_t n = smk_pad_sel - 1u;
+        smk_pad_sel = 0;
+        gbs_off = gbs_kept = 0;
+        track_select(n);
+        ui.force = 1;
+    }
+#endif
     trk_mode_poll();
     acid_follow();
     song.grid = (uint8_t)keys_mode();                 /* (seq.c: the keys are the grid's) */
@@ -2633,6 +2835,15 @@ static void ui_input(void)
     } else if (song.grid && sgrid_on()) {
         sgrid_keys(notes);
     }
+#if BOARD_SMK37
+    {
+        uint32_t kw = smk_kw_edges();                   /* (always taken: they mustn't pile up) */
+        if (smk_route == 3u) {
+            sgrid_keys(notes);                          /* PARAM, LOCKS: the pads are the steps */
+            smk_bake(kw);
+        }
+    }
+#endif
     if ((s = panel_enc(EN_PRESET)) != 0 && !fxl_sel) {   /* PRESETS: the selected track's machine (FM, then the 808s; the FX track none) */
         int32_t m = clamp((int32_t)trk_mach(TSEL) + (s > 0 ? 1 : -1), 0, (int32_t)NMACH - 1);
         if ((uint32_t)m != trk_mach(TSEL))

@@ -262,7 +262,7 @@ static uint8_t mf_seen;          /* 1.5.5 (#208): the MIDI IN notes of this pass
 /* ui_input, every pass: 1 = the pass is swallowed (the screen dark or waking, or the wake gesture going on) */
 static int scr_input(uint32_t pressed, uint32_t notes)
 {
-    uint32_t held = fm1_in.buttons | fm1_in.notes, k;
+    uint32_t held = fm1_in.buttons | KEYS_HELD, k;
     int32_t moved = 0;
     if (pressed | notes | held | panel_moved)
         scrn.idle = fm1_ms;
@@ -572,6 +572,14 @@ static uint8_t pm_ui_a = 255, pm_ui_c = 255;             /* what the screen show
 static int16_t pm_ui_u;                                  /* .. how far (0..1024) */                 /* 0 none, 1..4 the fade time; FUNC 0..2; ARP 0..4 */
 static int pm_page(void) { return !ui.home && !ui.confirm && cur_page()->graph == GR_PERF && !fxt_x(cur_page()); }
 static int pm_down(void) { return pm_h.n != 0u; }   /* a macro key held (on any page) */
+/* the pads are the steps: SEQ mode, and on the Elite PARAM and LOCKS too (smk_input.h smk_route 3) */
+#if BOARD_SMK37
+static int par_on(void);
+static int kit_on(void);
+static int steps_on(void) { return sgrid_on() || (!fxl_sel && (par_on() || kit_on())); }
+#else
+#define steps_on sgrid_on
+#endif
 static int fxl_on(void) { return fxl_sel && sgrid_on(); }   /* the step keys are the FX lane's (seq.c fxl) */
 static int16_t *sq_lenp(void) { return fxl_on() ? &fxl.len : &TSEL->p[P_SLEN]; }   /* LEN: the track's, the FX lane's */
 static uint32_t sq_len(void) { return fxl_on() ? fxl_len() : (uint32_t)TSEL->p[P_SLEN]; }
