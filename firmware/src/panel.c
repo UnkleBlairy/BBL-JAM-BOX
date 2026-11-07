@@ -20,7 +20,7 @@ static const char *const E_NAME[NE] = {"SELECT", "ALGORITHM", "PRESETS", "KNOB 1
 #define FM1_NENC 7u
 #endif
 #if BOARD_SMK37
-#define PANEL_MAGIC 0x504E5334u          /* "PNS4" (SMK-37 Pro): bump when PANEL_DEFAULT changes */
+#define PANEL_MAGIC 0x504E5335u          /* "PNS5" (SMK-37): bump when PANEL_DEFAULT changes */
 #else
 #define PANEL_MAGIC 0x50414E35u          /* "PAN5": bump when PANEL_DEFAULT changes */
 #endif
@@ -34,15 +34,15 @@ typedef struct {
 panel_t panel __attribute__((section(".noinit")));
 
 #if BOARD_SMK37
-/* SMK-37 Pro (smk_input.h button ids, confirmed on a unit; the printed SMK label -> the FM-1 function):
- * FX = FX, SCALE = SEL, CHORD = ENV, NOTE REPEAT = LFO, PARA = EDIT, GLOBE = GLO, PATCH = HOME, BT = SAVE,
- * ARP, SEQ as printed, SEQ PLAY = PLAY, SEQ REC = REC, OCTAVE- / + as printed. KNOB BANK is free, FADER BANK,
- * < and > (pages) keep SMK functions (ui_input.c). Knobs as the FM-1's top row: K1 = MASTER (smk_input.h: the FM-1's MASTER pot, as a virtual one),
- * K2 = SELECT, K3 = ALGORITHM (track), K4 = PRESETS; K5..K8 = KNOB 1..4 (the screen's four dials).
+/* SMK-37 (smk_input.h button ids): the FM-1's buttons BY POSITION, whatever is printed (Blair: same muscle memory). Both
+ * have two rows of six: top ARP NOTE-REPEAT SCALE CHORD GLOBE BT = FX SEL ENV LFO EDIT GLO, bottom PATCH PARA FX SEQ
+ * SEQ-PLAY SEQ-REC = HOME SAVE ARP SEQ PLAY REC. OCTAVE- / + as printed. KNOB BANK is free, FADER BANK, < and > (pages) keep
+ * SMK functions (ui_input.c). Knobs as the FM-1's top row: K1 = MASTER (smk_input.h: the FM-1's MASTER pot, as a virtual
+ * one), K2 = SELECT, K3 = ALGORITHM (track), K4 = PRESETS; K5..K8 = KNOB 1..4 (the screen's four dials).
  * HARDWARE CALIBRATION (OCT- + OCT+ at power-on) re-teaches all of it. */
 static const panel_t PANEL_DEFAULT = {
     PANEL_MAGIC,
-    {14, 8, 9, 7, 13, 10, 12, 11, 6, 15, 16, 17, 4, 5},
+    {6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 4, 5},
     {1, 2, 3, 4, 5, 6, 7},
     {1, 1, 1, 1, 1, 1, 1},
 };
