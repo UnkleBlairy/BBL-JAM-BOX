@@ -583,13 +583,19 @@ static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, con
 /* FM SYN (see SYN_D): op A ph[0], B ph[1], C ph[2], D s[7]; s[0..1] the filter, s[2..3] its envelope (s[3] & 7: stage,
  * s[3] >> 4: D's envelope), s[4] C's envelope, s[5] CUT's glide (mono_glide), s[6] D's feedback history (two int16).
  * The filter: MONO's (mono_filter, TYPE a blend: P_LN1) */
+#define SYN_MIX_MAX (3 << 15)
 #define SYN_M(x, k) ((uint32_t)(((x) * (k)) >> 5) * 129u)   /* (the phase push of an op's output x, depth k 0..2032 in Q5) */
 static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
     uint32_t i, alg = (uint32_t)clamp(p[P_E0], 0, 7), ab = (uint32_t)clamp(p[P_E1], 0, SYN_NAB - 1), ra, rb;
-    int32_t mix = clamp(p[P_E6], 0, 127), fb = clamp(p[P_FM3_LEVEL], 0, 127), dt = clamp(p[P_FM4_LEVEL], 0, 127);
+    int32_t fb = clamp(p[P_FM3_LEVEL], 0, 127), dt = clamp(p[P_FM4_LEVEL], 0, 127);
     int32_t ec, ed, kc, kd;
+    /* MIX glides, sample by sample (Q16; v->fcs = it + 1, 0 = a new voice: at the value at once), at most SYN_MIX_MAX a
+     * block (all the way in ~60 ms, long enough to join a quick turn's jumps): stepping it each block clicked. Standing still it is exactly the plain mix */
+    int32_t mixt = clamp(p[P_E6], 0, 127) << 16, mixq = v->fcs ? v->fcs - 1 : mixt, mixd = clamp(mixt - mixq, -SYN_MIX_MAX, SYN_MIX_MAX);
+    int32_t mixs = mixd >> CTL_LOG2;
+    v->fcs = mixq + mixd + 1;
     for (ra = 0; ab >= 9u - ra; ra++)                 /* (the pair's A and B: row ra, A <= B) */
         ab -= 9u - ra;
     rb = ra + ab;
@@ -655,7 +661,8 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
         case 6: c = sine_i(pc + SYN_M(d, kr)); a = sine_i(pa + SYN_M(c, kq)); b = sine_i(pb + SYN_M(c, kq)); break;
         default: c = sine_i(pc + SYN_M(d, kr)); a = sine_i(pa + SYN_M(c, kq)); b = sine_i(pb + SYN_M(d, kr)); break;
         }
-        s = a + (((b - a) * mix) >> 7);
+        s = a + (((b - a) * (mixq >> 12)) >> 11);
+        mixq += mixs;
         pa += ia;
         pb += ib;
         pc += ic;
