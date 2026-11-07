@@ -27,9 +27,17 @@
 #include "../hal/fm1_xip.h"
 #define SMP_XIP(off) fm1_xip_ptr(off)
 #endif
+#if BOARD_SMK37
+#define SMP_BASE FL_SMP_LO                          /* SMK-37: 0xC2000..0xE9FFF (fm1_flash_map.h): ~7 s at 22 kHz */
+#else
 #define SMP_BASE 0xA0000u
+#endif
 #define SMP_DATA (SMP_BASE + 0x1000u)
+#if BOARD_SMK37
+#define SMP_TOP FL_SMP_HI
+#else
 #define SMP_TOP 0xDA000u                            /* (0xDA000..0xDBFFF: the last jam's second part, storage.c OBJ_JAM2) */
+#endif
 #define SMP_CAP (SMP_TOP - SMP_DATA)                /* 233472 bytes = samples: ~10.6 s at 22 kHz */
 #define SMP_MAX 32u                                 /* chunks S01..S32 */
 #define SMP_MAGIC 0x324D5346u                       /* "FSM2" */

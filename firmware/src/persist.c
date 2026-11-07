@@ -52,11 +52,12 @@ static void persist_boot(void)                    /* before settings_init / pane
     persist_t p;
     uint32_t f = irq_save();
     uint32_t flash_id = FL_FAR(fl_jedec_ram)();
-    flash_ok = flash_id == 0x856014u || flash_id == 0xB36014u;   /* the known 1 MiB parts (B3: UC25HQ80, newer FM-1s; upstream #320), else RAM-only */
+    flash_ok = FL_JEDEC_OK(flash_id);                   /* the known 1 MiB parts (fm1_flash_map.h), else RAM-only */
     irq_restore(f);
     if (!flash_ok)
         return;
     fl_plain_window_init();
+    st_owner_check();                                   /* SMK: never parse another firmware's store (storage.c) */
     if (settings_import(&p, st_load(OBJ_SETTINGS, &p, sizeof p)))
         persist_saved = p;
     smp_scan();                                         /* the sampler's chunks (gb_store.c) */
