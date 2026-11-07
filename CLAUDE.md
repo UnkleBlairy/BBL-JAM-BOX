@@ -275,7 +275,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   keeps its own value, LFOs wobble on top). Hold step + OCT- clears its locks,
   OCT- clears the lane (LEN stays). No SPEED/CHANCE of its own.
 - FX TRACK (fxl_sel; black key 7 in SEQ mode, or ALGO turned past 6, ALGO back = the track it came from; ui.c fxt_set): its own pages; no X
-  screens: a button with no page on this side switches sides (GLO on a track = the FX track's PERF; OSC/ARP
+  screens: a button with no page on this side switches sides (GLO on a track = the FX track's PERF; ARP
   on the FX track = back to the track; ui.c fxt_set, side_page). SEQ tapped on PERF = back to the track's
   page with the steps on. GLO (PERF COMB DJ AMP) is the FX track's only. FX button = DELAY (TIME FDBK TONE) / VERB (CLOCK FDBK FILT SMEAR), only here;
   LFO button = its LFOs (below; WAVE SIN TRI UP DOWN SQR S&H, restart at PLAY). DESTs: AMP DJ the comb's 4, the
