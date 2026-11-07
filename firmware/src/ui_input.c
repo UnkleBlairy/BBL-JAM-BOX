@@ -879,7 +879,7 @@ static int roll_on(void)
 /* SIMPLE, SAVE: pressed, the SAVE screen: a white key saves the selected track's sound in that slot of its machine
  * (16 a machine), a black key the kit (11). Tapped (let go soon, nothing saved), the LOAD screen stays: a white key
  * loads that sound into the selected track, a black key that kit, and the screen goes so the keys play it; SAVE again
- * or a page button closes it. The keys are silent there (song.grid 5). What was saved / loaded flashes ~1 s (gbsv 3,
+ * or a page button closes it. SAVE held + OCT+: the last jam, now. The keys are silent there (song.grid 5). What was saved / loaded flashes ~1 s (gbsv 3,
  * the keys play) */
 static void gbsv_done(const char *what, uint32_t n, const char *how)   /* "SOUND 3" "LOADED", flashing */
 {
@@ -922,6 +922,15 @@ static void gbsv_buttons(uint32_t pressed, int ok)
             gbsv_did = 0;
             gbsv_t = 0;
         }
+        ui.force = 1;
+    }
+    if (gbsv == 1u && ((pressed >> panel.btn[B_OCTUP]) & 1u)) {   /* SAVE held + OCT+: the last jam now (gb_store.c jam_poll) */
+        jam_force = 1;
+        gbsv_did = 1;
+        mt_used = 1;                                     /* (its release: no octave) */
+        str_cpy(gbsv_msg[0], "JAM", sizeof gbsv_msg[0]);
+        str_cpy(gbsv_msg[1], transport_busy() ? "SAVED AT STOP" : "SAVED", sizeof gbsv_msg[1]);
+        gbsv_t = fm1_ms | 1u;
         ui.force = 1;
     }
     if (gbsv == 1u && !down) {                           /* SAVE let go: a tap opens LOAD */
@@ -2362,6 +2371,8 @@ static void ui_input(void)
             break;
         case B_OCTDN:
         case B_OCTUP: {
+            if (FELUCCA_SIMPLE && b == B_OCTUP && gbsv_keys_on())
+                break;                                   /* (the SAVE screen's: gbsv_buttons) */
             if (FELUCCA_SIMPLE && b == B_OCTUP && seq_dn() && !fxl_sel) {   /* SEQ held / picking + OCT+: ACID mode, */
                 layer_kill();                           /* .. the track playing its ACID, the stage's page */
                 seq_pick = 0;

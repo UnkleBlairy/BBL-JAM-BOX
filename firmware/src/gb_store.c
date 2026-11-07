@@ -879,25 +879,30 @@ static void jam_poll(void)
 {
 #if FELUCCA_FLASH
     uint32_t o;
+    int force;
     if (!flash_ok)
         return;
-    if (!autosave_quiet() || !sound_gone()) {            /* (a held reverb or an endless delay: not until it dies away) */
+    /* saved by hand (SAVE + OCT+): once stopped and let go, a tail or not: that cut is asked for */
+    force = jam_force && !transport_busy() && !fm1_in.notes && !fm1_in.buttons;
+    if (!force && (!autosave_quiet() || !sound_gone())) {   /* (a held reverb or an endless delay: not until it dies away) */
         jam_q0 = 0;
         return;
     }
     if (!jam_q0)
         jam_q0 = fm1_ms | 1u;
-    if ((int32_t)(fm1_ms - jam_q0) < 1000)
+    if (!force && (int32_t)(fm1_ms - jam_q0) < 1000)
         return;
     if (!jam_pend) {
-        if (jam_t && (int32_t)(fm1_ms - jam_t) < 1000)
+        if (!force && jam_t && (int32_t)(fm1_ms - jam_t) < 1000)
             return;                                      /* (looked a second ago) */
         jam_t = fm1_ms | 1u;
         xf_save(1);
         jam_n = jam_make(jam_buf);
         xf_save(0);
-        if (jam_n == jam_oldn && !memcmp(jam_buf, jam_old, jam_n))
+        if (jam_n == jam_oldn && !memcmp(jam_buf, jam_old, jam_n)) {
+            jam_force = 0;
             return;
+        }
         jam_gen++;
         jam_pend = jam_n > JAM_PART ? 3u : 1u;           /* (the second part first: the first is the commit) */
     }
@@ -908,6 +913,9 @@ static void jam_poll(void)
         memcpy(jam_img + 4, jam_buf + off, part);
         if (st_save(o ? OBJ_JAM2 : OBJ_AUTOSAVE, jam_img, 4u + part) != 0) {
             jam_pend = 0;                                /* (tried again at the next look) */
+            if (jam_force)
+                ui_message("SAVE FAILED");
+            jam_force = 0;
             return;
         }
     }
@@ -915,6 +923,7 @@ static void jam_poll(void)
     if (!jam_pend) {
         memcpy(jam_old, jam_buf, jam_n);
         jam_oldn = jam_n;
+        jam_force = 0;
     }
 #endif
 }

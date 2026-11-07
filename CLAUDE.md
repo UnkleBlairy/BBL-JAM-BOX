@@ -238,6 +238,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   power-on; loading one leaves tracks 5-6 as they are.
 - A PERF macro's global (BPM, DJ, COMB..) has track number PM_G (255), not
   NTRK, so adding tracks never turns a global into a track.
+- Save the last jam by hand (Blair, 2026-11-07): hold SAVE + OCT+ ("JAM = OCT+" on the SAVE screen, "JAM SAVED"): once stopped and let go, a tail or not (gb_store.c jam_force; that one short cut is asked for). Playing: "JAM SAVED AT STOP". Saved patterns: Blair is asking the patrons first, they would cost sample time (~8 KB a slot).
 - LAST JAM (gb_store.c jam_*): a second after everything goes quiet (stopped, no key,
   nothing sounding, the reverb and delay tails gone too: fx.c audio_heard_ms; a flash erase stops the audio, it used to cut a tail with pops. A held reverb or endless delay: not until it dies; a saved sound waits 10 s at most) the whole jam is written if it changed: machines, sounds, seq settings,
   all steps, locks, LOCKS keys, macros, FADE, FX lane, tempo, kit globals, selected track

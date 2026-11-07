@@ -68,6 +68,7 @@ static int gbs_load_sound(uint32_t slot);
 static int gbk_save(uint32_t k);
 static int gbk_load(uint32_t k);
 static void gb_store_poll(void);
+static uint8_t jam_force;                          /* (gb_store.c) saved by hand: at the next stop, no waiting for silence */
 static void jam_poll(void);                       /* (gb_store.c) the last jam to flash when quiet */
 static uint64_t lock_held(void);                   /* (ui_input.c) .. on a sound page: its knobs lock */
 static int kit_shown(int16_t *vp, int16_t *cur);   /* (ui_input.c) LOCKS: a dial's value */
@@ -788,10 +789,12 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
         cv_rect(0, 0, 240, GB_HDR, gb_hc);
         cv_text_on(8, 4, &AF_L, v->sv == 1u ? "SAVE?" : "LOAD?", c, gb_hc);
         cv_text_r(232, 14, &AF_M, GB_POOL_NAME[gb_pool(v->mach)], c, gb_hc);   /* (the sound pool the keys are) */
-        cv_text_on(8, 60, &AF_L, "SOUND", c, bgc);       /* (all at the title's size) */
-        cv_text_on(8, 94, &AF_L, "WHITE KEY", c, bgc);
-        cv_text_on(8, 142, &AF_L, "KIT", c, bgc);
-        cv_text_on(8, 176, &AF_L, "BLACK KEY", c, bgc);
+        cv_text_on(8, 42, &AF_L, "SOUND", c, bgc);       /* (all at the title's size) */
+        cv_text_on(8, 70, &AF_L, "WHITE KEY", c, bgc);
+        cv_text_on(8, 108, &AF_L, "KIT", c, bgc);
+        cv_text_on(8, 136, &AF_L, "BLACK KEY", c, bgc);
+        if (v->sv == 1u)
+            cv_text_on(8, 186, &AF_L, "JAM = OCT+", c, bgc);
         return;
     }
     if (v->perf) {
