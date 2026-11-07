@@ -1,7 +1,12 @@
-# Felucca on the SMK-37 (beta)
+# BBL JAM BOX on the SMK-37 Elite (work in progress, branch smk37)
 
-Felucca also builds for the SMK-37, a 37-key controller with the same chip as the FM-1. The FM-1 build
-is unchanged; everything for the SMK-37 is behind `BOARD_SMK37`.
+The same firmware as the FM-1 build, built with `BOARD=smk37 MODEL=elite ./build.sh`
+(`build/bbl-jam-box-smk37-elite.fwsc`). The FM-1 build stays byte for byte the same; everything for the SMK-37 is
+behind `BOARD_SMK37`. Before anything is installed: a full flash backup, `tools/smk_backup.py` on Windows, as
+administrator. The notes below are from the Felucca port this layer came from; its Felucca menus aren't in this build.
+
+Flash on the Elite: settings, last jam, sounds and kits 0x9D000..0xB0FFF, owner tag `BBLJAM` 0xB1000, samples
+0xC2000..0xE9FFF (160 KB, ~7 s). A public release still needs its own number (`9NN`, none other on the Firmware Hub).
 
 ## Supported models
 

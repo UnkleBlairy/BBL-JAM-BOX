@@ -357,6 +357,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   only manages ~20 KB/s) or SysEx as the fallback; web/mirror.html (site: webapp/mirror/) draws
   it pixelated (the 8-bit look is wanted) and can play the FM-1's USB audio. H hides the controls (OBS).
 
+- SMK-37 Elite pads (Blair's plan, not built yet): the 16 pads are the step sequencer: press a key on the keyboard, press a pad, that key is baked into the step. Pads can't be steps and triggers at once, so a key command flips them: SEQ mode = the steps run on the pads and the black keys play trigs; trigger mode = bottom row plays the tracks, top row mutes.
+
 ## Workflow (after every change)
 
 1. Build firmware: `./build.sh`

@@ -24,3 +24,9 @@ work below; each keeps its own licence (see [LICENSE](LICENSE), [LICENSING.md](L
 
 BBL JAM BOX's own work (Blair): the groovebox design, its screens and icons, the changes to Felucca's DIGITAL FM engine, the ANALOG
 808 machines and AGE, the SAMPLER and its uploader, the master DJ filter and comb, the sound and kit saves, and the logo.
+
+## SMK-37 port
+
+The SMK-37 hardware layer and notes come from genkigenki (M. Geisler / makkuro), with zvenson and fc79
+(github.com/genkigenki/Felucca, github.com/genkigenki/fm1-to-smk37). The flash backup uses jl-uboot-tool by
+Andrey Grigoryev (kagaimiq), MIT.
