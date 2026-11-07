@@ -362,6 +362,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - Live recording keeps each note's real length (Blair, 2026-11-07): the step it ends on holds where the key went up, in 16ths (seq.c rec_release, step hit byte; 0 = GATE as before, hand-entered steps).
 - PARAM: leaving it (or another knob / track) puts that knob back to the sound's own value (ui_input.c par_poll; Blair: a cutoff stayed dull).
 - SMK-37 Elite pads (Blair's plan, not built yet): the 16 pads are the step sequencer: press a key on the keyboard, press a pad, that key is baked into the step. Pads can't be steps and triggers at once, so a key command flips them: SEQ mode = the steps run on the pads and the black keys play trigs; trigger mode = bottom row plays the tracks, top row mutes.
+- SMK-37 Elite faders 1-4 = macros 1-4 (Blair, 2026-11-07; ui.c xf_poll, main.c smk_faders): down = the sound, up = the macro's values, like the crossfader; each takes over once moved. No FADER BANK options. Later: a HOME mixer page per 4 tracks, knobs 1-4 PAN and faders 1-4 VOL.
 
 ## Workflow (after every change)
 

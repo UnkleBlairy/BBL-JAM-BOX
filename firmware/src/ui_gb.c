@@ -283,7 +283,7 @@ static void gb_ban_fill(gb_view_t *v)
         ban_put(v, "PINK = LOCKS", "GREEN = ACID");
         ban_put(v, "WHITE", "= STEPS");
 #endif
-    } else if (v->hint == 1u) {                   /* SEQ held */
+    } else if (v->hint == 1u && !BOARD_SMK37) {   /* SEQ held (the Elite: its own above, a message over it) */
         ban_put(v, "WHITE KEY", "= LOCKS");
         ban_put(v, "WIGGLE KNOB", "= PARAM");
         ban_put(v, "OCT+", "= ACID");
@@ -1139,6 +1139,9 @@ static void gb_overlay(const gb_view_t *v, uint16_t bgc, int direct)
     }
 }
 
+#if BOARD_SMK37
+static void smk_fast(void);                       /* (main.c) */
+#endif
 static void gb_draw(void)
 {
     uint32_t i, s, mono, light, nstrip;
@@ -1210,6 +1213,9 @@ static void gb_draw(void)
                 cv_px[q] = (uint16_t)~cv_px[q];
         }
         cv_blit(0, s * GB_STRIP);
+#if BOARD_SMK37
+        smk_fast();                               /* (between strips: the faders and MASTER don't wait for the picture) */
+#endif
     }
     if (nstrip == 1u)                             /* (the header's strip only: the rest of the overlay may have moved) */
         gb_overlay(&gb_v, GB_K, 1);

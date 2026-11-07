@@ -5,6 +5,20 @@
  * the keys, live from the audio ISR at once, sounded loud under the splash with the knob turned down).
  * master_knob: the pot x16, smoothed per UI frame (master_poll) */
 static int32_t master_knob = 512 * 16;
+#if BOARD_SMK37
+static void master_poll(void)                           /* the Elite: K8, no noise to smooth; a ~8 ms glide (no clicks), */
+{                                                       /* by the clock, not the frames (it lagged a busy screen) */
+    static uint32_t t;
+    int32_t a = fm1_adc_read(FM1_ADC_MASTER);
+    uint32_t n = fm1_ms - t;
+    t = fm1_ms;
+    if (a < 0)
+        return;
+    for (n = n > 32u ? 32u : n; n; n--)
+        master_knob += (a * 16 - master_knob) / 8;
+    song.master_q12 = master_of_pot((uint32_t)(master_knob / 16));
+}
+#else
 static void master_poll(void)
 {
     int32_t a = fm1_adc_read(FM1_ADC_MASTER);
@@ -13,6 +27,7 @@ static void master_poll(void)
         song.master_q12 = master_of_pot((uint32_t)(master_knob / 16));
     }
 }
+#endif
 /* power-on (main.c), before audio_init: the knob as it stands, no glide */
 static void master_boot(void)
 {

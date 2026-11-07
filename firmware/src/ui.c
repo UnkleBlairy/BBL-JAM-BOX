@@ -970,8 +970,18 @@ static void pm_clear(void)                               /* OCT-: the macro held
 #define XF_CC_A 102u                                     /* value 1..8 = M1..M8, 0 = empty */
 #define XF_CC_B 103u
 #define XF_CC_POS 104u                                   /* 0 = full A, 127 = full B */
+#if BOARD_SMK37
+#define XF_SLEW_MS 8u                                    /* (the Elite's faders: quicker) */
+#else
 #define XF_SLEW_MS 20u                                   /* the fader's smoothing (one pole) */
+#endif
+#if BOARD_SMK37
+#define XF_N (6u * PM_N)                                 /* (the Elite: + its 4 faders, macros 1..4) */
+static uint8_t xf_fad[4];                                /* the faders, 0..127 (main.c smk_faders; 0 until one moves) */
+static int32_t xf_fu[4];                                 /* .. smoothed, 0 .. 1024 << 8 */
+#else
 #define XF_N (2u * PM_N)
+#endif
 #define XF_ALL 0xFEu
 static struct {
     volatile uint8_t a, b, pos;                          /* (written from MIDI's side) */
@@ -1104,13 +1114,36 @@ static void xf_poll(void)
         st = (tgt - xf.u) * (int32_t)dt / (int32_t)(dt + XF_SLEW_MS);
         xf.u = st ? xf.u + st : tgt;
     }
+#if BOARD_SMK37
+    const perf_mac_t *mf[4];                             /* the Elite's faders: macro k between the sound (down) and it (up) */
+    for (k = 0; k < 4u; k++) {
+        int32_t ft = (int32_t)xf_fad[k] * (1024 << 8) / 127;
+        if (dt) {
+            st = (ft - xf_fu[k]) * (int32_t)dt / (int32_t)(dt + XF_SLEW_MS);
+            xf_fu[k] = st ? xf_fu[k] + st : ft;
+        }
+        mf[k] = xf_fu[k] > 0 ? &pm_mac[k] : 0;          /* (down: holds nothing, the dials as ever) */
+    }
+#endif
     for (i = xf.n; i > 0; i--) {                         /* what neither slot holds any more goes back */
         uint32_t tr = xf.trk[i - 1u], id = xf.id[i - 1u];
+#if BOARD_SMK37
+        int held = (ma && pm_find(ma, tr, id) >= 0) || (mb && pm_find(mb, tr, id) >= 0);
+        for (k = 0; k < 4u; k++)
+            held |= mf[k] && pm_find(mf[k], tr, id) >= 0;
+        if (!held)
+#else
         if (!(ma && pm_find(ma, tr, id) >= 0) && !(mb && pm_find(mb, tr, id) >= 0))
+#endif
             xf_drop(i - 1u);
     }
+#if BOARD_SMK37
+    for (k = 0; k < 6u; k++) {
+        const perf_mac_t *m = k < 2u ? (k ? mb : ma) : mf[k - 2u];
+#else
     for (k = 0; k < 2u; k++) {                           /* what they hold now joins, as it is */
         const perf_mac_t *m = k ? mb : ma;
+#endif
         for (i = 0; m && i < m->n; i++) {
             int bb;
             if (xf_find(m->trk[i], m->id[i]) >= 0 || xf.n >= XF_N)
@@ -1137,6 +1170,20 @@ static void xf_poll(void)
         va = xf_end(ma, tr, id, xf.base[i]);
         vb = xf_end(mb, tr, id, xf.base[i]);
         v = va + (((vb - va) * u + 512) >> 10);
+#if BOARD_SMK37
+        for (g = 0; g < 4u; g++) {                       /* each fader up adds its macro's move, from the base */
+            int j = mf[g] ? pm_find(mf[g], tr, id) : -1;
+            if (j >= 0)
+                v += ((mf[g]->val[j] - xf.base[i]) * (xf_fu[g] >> 8) + 512) >> 10;
+        }
+        if (tr == PM_G)
+            v = clamp(v, GP[id].min, GP[id].max);
+        else {
+            const param_desc_t *d = param_desc_of(eng_idx(trk[tr].eng_req), id);
+            if (d->max > d->min)
+                v = clamp(v, d->min, d->max);
+        }
+#endif
         if (*vp != v)
             *vp = (int16_t)v;
     }

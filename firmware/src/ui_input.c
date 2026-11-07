@@ -9,7 +9,6 @@
  * take LED_KEY0 + k: ui_leds shows the white keys F3..G5 on the 16 RGB pads (smk_input.h SMK_WHITE_NOTE) */
 #define LED_BUF 64u
 #define LED_KEY0 32u
-static uint8_t smk_fbank, smk_fbank_new;           /* FADER BANK: 0 LEVEL, 1 PAN, 2 REV, 3 DLY (main.c smk_faders) */
 static void led_pos_init(void) {}
 static void led_put(uint8_t *nl, uint32_t id, int on)
 {
