@@ -426,13 +426,14 @@ static void fm1_main(void)
         panel_setup();                        /* OCT- + OCT+ held at power-on */
         settings_save();
     }
-#if BOARD_SMK37
-    if (fm1_in.buttons >> panel.btn[B_PLAY] & 1u)
-        ctl_run();                            /* PLAY held at power-on: CONTROLLER MODE (never returns) */
-#endif
     for (ms = 0; ms < 400u; ms += 10u) {      /* the splash; the pot followed (MIDI IN plays under it) */
         fm1_delay_ms(10);
         master_poll();
+#if BOARD_SMK37
+        if (fm1_in.buttons >> panel.btn[B_PLAY] & 1u)
+            ctl_run();                        /* PLAY held at power-on: CONTROLLER MODE (never returns; checked all
+                                                 through the splash: the keyboard reads a held button late) */
+#endif
     }
     kb_boot_hold = 0;
     lcd_fill(0, 0, 240, 240, T_BG);
