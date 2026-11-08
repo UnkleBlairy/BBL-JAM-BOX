@@ -363,6 +363,10 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - PARAM: leaving it (or another knob / track) puts that knob back to the sound's own value (ui_input.c par_poll; Blair: a cutoff stayed dull).
 - SMK-37 Elite pads (Blair's plan, not built yet): the 16 pads are the step sequencer: press a key on the keyboard, press a pad, that key is baked into the step. Pads can't be steps and triggers at once, so a key command flips them: SEQ mode = the steps run on the pads and the black keys play trigs; trigger mode = bottom row plays the tracks, top row mutes.
 - SMK-37 Elite faders 1-4 = macros 1-4 (Blair, 2026-11-07; ui.c xf_poll, main.c smk_faders): down = the sound, up = the macro's values, like the crossfader; each takes over once moved. No FADER BANK options. MIX pages (HOME: MIX 1-4, MIX 5-6, CLOCK; params.c, ui_gb.c smix): K1-K4 = the tracks' PAN dials, faders 1-4 = their VOL (each takes over once it passes the level, main.c smk_faders), a fader icon under each dial (hollow cap = muted), a value moved shows ~1 s in its place; no key mode or machine pill there.
+- SMK-37 Elite CONTROLLER MODE (Blair, 2026-11-08; main.c ctl_run): hold PLAY (SEQ PLAY) at power-on = the groovebox
+  never starts, every control goes out as USB MIDI for Jam Box Mega: keybed ch 1 notes 48.., pads ch 10 notes 36..51,
+  buttons ch 16 notes 0..17 (stock ids), K1-K8 ch 16 CC 16..23 relative (64 +- clicks), faders ch 16 CC 24..27. Updates
+  still get in; nothing saved; power off to leave.
 - SMK-37 Elite KEY LOCK (Blair, 2026-11-07; seq.c kb_lock / KB_SEL, ui_input.c): < + > = the keybed and wheels stay on the selected track (its own octave) in KEY and SEQ mode, whatever track is picked after; the knobs, pads and screen follow the selection. A white bar over its square; "KEYS LOCKED TRACK n" / "KEYS UNLOCKED". Not saved. SAVE: keys by place from the lowest C; PERF: the pads only, keybed dead.
 
 ## Workflow (after every change)

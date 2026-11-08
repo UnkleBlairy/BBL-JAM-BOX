@@ -257,6 +257,109 @@ static void boot_leds(void)
         fm1_led_anim_start(settings_leds == LEDS_DIM || settings_leds == LEDS_DIM_LO);
 }
 
+#if BOARD_SMK37
+/* CONTROLLER MODE (Blair, 2026-11-08; hold PLAY at power-on): the groovebox never starts, every control goes out as
+ * USB MIDI for Jam Box Mega (its browser page maps them). Never returns; power off to leave. Firmware updates still
+ * work (OTA, UBOOT). Nothing is saved. The messages:
+ *   channel 1:  the keybed, notes 48 (its lowest C) .. 84, with velocity
+ *   channel 10: the pads, notes 36..51 (pad 1..16: 1-8 the top row), with velocity
+ *   channel 16: the 18 buttons as notes 0..17, the stock ids (smk_input.h: 0 KNOB BANK 1 FADER BANK 2 < 3 > 4 OCTAVE-
+ *               5 OCTAVE+ 6 ARP 7 NOTE REPEAT 8 SCALE 9 CHORD 10 GLOBE 11 BT 12 PATCH 13 PARA 14 FX 15 SEQ 16 SEQ PLAY
+ *               17 SEQ REC), 127 pressed, note off released;
+ *               CC 16..23 = K1..K8, relative: 64 + clicks (65 one clockwise, 63 one back);
+ *               CC 24..27 = faders 1..4, 0..127 (up = 127) */
+static void ctl_send(uint32_t cin, uint32_t st, uint32_t d1, uint32_t d2)
+{
+    uint32_t k = fm1__lock();                         /* (the audio ISR fills the same queue) */
+    midi_out_event(cin | st << 8 | (d1 & 0x7Fu) << 16 | (d2 & 0x7Fu) << 24);
+    fm1__unlock(k);
+}
+
+static void ctl_run(void)
+{
+    uint64_t keys = fm1_in.keys;
+    uint32_t btn = fm1_in.buttons, pads = 0, p, i;
+    uint8_t fad[4];
+    for (i = 0; i < 4u; i++)
+        fad[i] = 0xFF;                                /* (each fader's place goes out once at the start) */
+    for (i = 0; i < FM1_NENC; i++)
+        (void)fm1_enc_take(i);
+    for (i = 0; i < SMK_NLED; i++)
+        fm1_led_key(i, 0);
+    lcd_fill(0, 0, 240, 240, T_BG);
+    draw_text_box(0, 70, 240, &AF_L, "CONTROLLER", T_THEME, 1);
+    draw_text_box(0, 104, 240, &AF_L, "MODE", T_THEME, 1);
+    draw_text_box(0, 150, 240, &AF_M, "JAM BOX MEGA", T_TEXT, 1);
+    draw_text_box(0, 176, 240, &AF_S, "POWER OFF TO LEAVE", T_DIM, 1);
+    for (;;) {
+        uint64_t k2, kc;
+        uint32_t b2, bc, p2 = 0;
+        fm1_wdt_feed();
+        usb_retry(fm1_ms);
+#if FELUCCA_OTA
+        ota_service();                                /* (an update still gets in) */
+        if (usb.ota_req) {
+            usb.ota_req = 0;
+            if (flash_ok)
+                ota_session();
+            lcd_fill(0, 0, 240, 240, T_BG);
+            draw_text_box(0, 104, 240, &AF_L, "CONTROLLER", T_THEME, 1);
+        }
+#endif
+        if (usb.uboot_req) {
+            fm1_audio_stop();
+            lcd_fill(0, 0, 240, 240, T_BG);
+            draw_text_box(0, 110, 240, &AF_M, "UBOOT (USB)", T_THEME, 1);
+            fm1_delay_ms(20);
+            usb_detach();
+            fm1_delay_ms(30);
+            bootguard.pending = 0;
+            fm1_enter_uboot();
+        }
+        if (fm1_ms > 30000u && bootguard.pending)
+            bootguard.pending = bootguard.failed = 0;
+        k2 = fm1_in.keys;                             /* the keybed (a press: its velocity is stored first) */
+        for (kc = k2 ^ keys, i = 0; kc && i < FM1_NKEY; i++)
+            if (kc >> i & 1u) {
+                if (k2 >> i & 1u)
+                    ctl_send(0x09u, 0x90u, 48u + i, fm1_in.key_vel[i] ? fm1_in.key_vel[i] : 100u);
+                else
+                    ctl_send(0x08u, 0x80u, 48u + i, 0);
+            }
+        keys = k2;
+        for (p = 0; p < SMK_NPAD; p++)                /* the pads */
+            if (fm1_in.pad_st[p] == 0x80u)
+                p2 |= 1u << p;
+        for (bc = p2 ^ pads, p = 0; bc && p < SMK_NPAD; p++)
+            if (bc >> p & 1u) {
+                if (p2 >> p & 1u)
+                    ctl_send(0x09u, 0x99u, 36u + p, smk_pad_vel[p] ? smk_pad_vel[p] : 100u);
+                else
+                    ctl_send(0x08u, 0x89u, 36u + p, 0);
+            }
+        pads = p2;
+        b2 = fm1_in.buttons;                          /* the buttons */
+        for (bc = b2 ^ btn, i = 0; bc && i < FM1_NBTN; i++)
+            if (bc >> i & 1u)
+                ctl_send(b2 >> i & 1u ? 0x09u : 0x08u, b2 >> i & 1u ? 0x9Fu : 0x8Fu, i, b2 >> i & 1u ? 127u : 0u);
+        btn = b2;
+        for (i = 0; i < FM1_NENC; i++) {              /* the knobs: clicks since the last look */
+            int32_t s = fm1_enc_take(i);
+            if (s) {
+                s = s > 63 ? 63 : s < -63 ? -63 : s;
+                ctl_send(0x0Bu, 0xBFu, 16u + i, (uint32_t)(64 + s));
+            }
+        }
+        for (i = 0; i < 4u; i++)                      /* the faders */
+            if (fm1_in.fader[i] != fad[i] && usb.config) {
+                fad[i] = fm1_in.fader[i];
+                ctl_send(0x0Bu, 0xBFu, 24u + i, fad[i]);
+            }
+        fm1_delay_ms(1);
+    }
+}
+#endif
+
 static void fm1_main(void)
 {
     uint32_t ms;
@@ -323,6 +426,10 @@ static void fm1_main(void)
         panel_setup();                        /* OCT- + OCT+ held at power-on */
         settings_save();
     }
+#if BOARD_SMK37
+    if (fm1_in.buttons >> panel.btn[B_PLAY] & 1u)
+        ctl_run();                            /* PLAY held at power-on: CONTROLLER MODE (never returns) */
+#endif
     for (ms = 0; ms < 400u; ms += 10u) {      /* the splash; the pot followed (MIDI IN plays under it) */
         fm1_delay_ms(10);
         master_poll();
