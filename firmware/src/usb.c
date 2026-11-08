@@ -172,7 +172,10 @@ static uint32_t midi_in_ms[MQ];
 static uint8_t midi_in_source[MQ];                    /* 1 USB, 2 TRS */
 static volatile uint32_t fm1_ms;                    /* also declared by core.h; parser-only host tests */
 static volatile uint32_t mi_w, mi_r, mo_w, mo_r;
-static volatile uint8_t midi_in_overflow;               /* audio ISR discards a broken stream and releases notes */
+static volatile uint8_t midi_in_overflow;
+#if BOARD_SMK37
+static volatile uint8_t ctl_on;                         /* CONTROLLER MODE: main.c ctl_run reads MIDI in, not the audio */
+#endif               /* audio ISR discards a broken stream and releases notes */
 
 static int midi_enqueue(uint32_t pkt, uint32_t source)
 {

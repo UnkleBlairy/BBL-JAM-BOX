@@ -2097,7 +2097,11 @@ static void events_block(uint32_t n)
     smk_wheels_block();
 #endif
     keyboard_block();
+#if BOARD_SMK37
+    while (!ctl_on && mi_r != mi_w) {                 /* USB-MIDI (and TRS) in (CONTROLLER MODE: its lights) */
+#else
     while (mi_r != mi_w) {                            /* USB-MIDI (and TRS) in */
+#endif
         uint32_t at = mi_r % MQ, pkt = midi_in_q[at], status = (pkt >> 8) & 0xFFu;
         uint32_t st = status & 0xF0u, ch = status & 0x0Fu;
         uint32_t d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;

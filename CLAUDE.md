@@ -367,6 +367,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   never starts, every control goes out as USB MIDI for Jam Box Mega: keybed ch 1 notes 48.., pads ch 10 notes 36..51,
   buttons ch 16 notes 0..17 (stock ids), K1-K8 ch 16 CC 16..23 relative (64 +- clicks), faders ch 16 CC 24..27. Updates
   still get in; nothing saved; power off to leave.
+  Lights come back in (ctl_lights; the audio leaves MIDI in alone, usb.c ctl_on): pads = ch 10 notes 36..51 in the
+  colour CC 30-32 ch 16 sets, ch 11 = white; button lights = ch 16 notes 0..17. The FM-1 build is unchanged.
 - SMK-37 Elite KEY LOCK (Blair, 2026-11-07; seq.c kb_lock / KB_SEL, ui_input.c): < + > = the keybed and wheels stay on the selected track (its own octave) in KEY and SEQ mode, whatever track is picked after; the knobs, pads and screen follow the selection. A white bar over its square; "KEYS LOCKED TRACK n" / "KEYS UNLOCKED". Not saved. SAVE: keys by place from the lowest C; PERF: the pads only, keybed dead.
 
 ## Workflow (after every change)

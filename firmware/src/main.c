@@ -275,6 +275,41 @@ static void ctl_send(uint32_t cin, uint32_t st, uint32_t d1, uint32_t d2)
     fm1__unlock(k);
 }
 
+/* CONTROLLER MODE's lights, from the computer: notes on channel 10 = the pads in the colour CC 30-32 on channel 16
+ * set (R G B, 0..127), on channel 11 = the pads in white (the playhead); velocity = brightness (0 off). Notes 0..17 on
+ * channel 16 = the button lights (the stock ids, as the buttons send) */
+static void ctl_lights(void)
+{
+    static uint8_t rgb[3] = {255, 255, 255};
+    static uint8_t lv[SMK_NPAD], wh[SMK_NPAD];
+    uint32_t p, dirty = 0;
+    while (mi_r != mi_w) {
+        uint32_t pkt = midi_in_q[mi_r % MQ], st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
+        uint32_t ty = st & 0xF0u, ch = st & 0x0Fu, v = ty == 0x90u ? d2 : 0u;
+        mi_r++;
+        if ((ty == 0x90u || ty == 0x80u) && (ch == 9u || ch == 10u) && d1 >= 36u && d1 < 36u + SMK_NPAD) {
+            (ch == 9u ? lv : wh)[d1 - 36u] = (uint8_t)v;
+            dirty = 1;
+        } else if ((ty == 0x90u || ty == 0x80u) && ch == 15u && d1 < SMK_NLED) {
+            fm1_led_key(d1, v != 0);
+        } else if (ty == 0xB0u && ch == 15u && d1 >= 30u && d1 <= 32u) {
+            rgb[d1 - 30u] = (uint8_t)(d2 * 2u + (d2 >> 6));
+            dirty = 1;
+        }
+    }
+    if (!dirty)
+        return;
+    for (p = 0; p < SMK_NPAD; p++) {
+        uint32_t l = lv[p] * 2u, w = wh[p] * 2u, c[3], i;
+        for (i = 0; i < 3u; i++) {
+            c[i] = (rgb[i] * l >> 8) + w;
+            c[i] = c[i] > 255u ? 255u : c[i];
+        }
+        padled_set(p, (uint8_t)c[0], (uint8_t)c[1], (uint8_t)c[2]);
+    }
+    padled_flush();
+}
+
 static void ctl_run(void)
 {
     uint64_t keys = fm1_in.keys;
@@ -286,6 +321,10 @@ static void ctl_run(void)
         (void)fm1_enc_take(i);
     for (i = 0; i < SMK_NLED; i++)
         fm1_led_key(i, 0);
+    for (p = 0; p < SMK_NPAD; p++)
+        padled_set(p, 0, 0, 0);
+    ctl_on = 1;                                       /* (MIDI in: the lights, ctl_lights; the audio leaves it) */
+    mi_r = mi_w;
     lcd_fill(0, 0, 240, 240, T_BG);
     draw_text_box(0, 70, 240, &AF_L, "CONTROLLER", T_THEME, 1);
     draw_text_box(0, 104, 240, &AF_L, "MODE", T_THEME, 1);
@@ -355,6 +394,7 @@ static void ctl_run(void)
                 fad[i] = fm1_in.fader[i];
                 ctl_send(0x0Bu, 0xBFu, 24u + i, fad[i]);
             }
+        ctl_lights();
         fm1_delay_ms(1);
     }
 }
