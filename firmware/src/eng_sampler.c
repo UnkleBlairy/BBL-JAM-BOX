@@ -555,14 +555,15 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             h->dcn--;
         }
         h->last = y;
-        y = (y * lg) >> 15;
         if (drv)
-            y = softclip(((y >> 2) * (drive >> 2)) >> 11);
+            y = FW(softclip(((((y * lg) >> 15) >> 2) * (drive >> 2)) >> 11));
+        else
+            y = (int32_t)(((int64_t)y * lg) >> (15 - FLT_SH));   /* (LEVEL, every bit kept) */
         d_[i] = y;
     }
     RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], 0);
     for (i = 0; i < n; i++)
-        out[i] += voice_amp(d_[i], m, i);
+        out[i] += voice_amp_w(d_[i], m, i);
     *hp = hv;
 }
 

@@ -329,11 +329,11 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
         }
         if (drv)
             s = softclip(((s >> 2) * (drive >> 2)) >> 11);
-        d_[i] = s;
+        d_[i] = FW(s);
     }
     RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], 0);
     for (i = 0; i < n; i++)
-        out[i] += voice_amp(d_[i], m, i);   /* full-scale sines: 6 dB below the others */
+        out[i] += voice_amp_w(d_[i], m, i);   /* full-scale sines: 6 dB below the others */
     v->ph[0] = ph0;
     v->ph[1] = ph1;
     v->ph[2] = ph2;
@@ -494,20 +494,22 @@ static AUDIO_RAM void mono_fcoef(mono_flt_t *c, int32_t cut, int32_t res)
     c->a2 = (int32_t)(((int64_t)c->a1 * g) >> 12);
     c->a3 = (int32_t)(((int64_t)c->a2 * g) >> 12);
 }
+/* in and out at Q15 << FLT_SH (dsp.c), the states too: a low cutoff's states move by less than a Q15 step a sample, so at
+ * Q15 a quiet tail got grit from the rounding (as the 808 voices did) */
 static inline __attribute__((always_inline)) int32_t mono_filter(const mono_flt_t *c, int32_t mo, int32_t s, int32_t *ic1, int32_t *ic2)
 {
     int32_t in = s >> 1, c1, v1, v2, v3, hp, y, a;
-    c1 = softclip(*ic1 >> 1) << 1;                      /* (the diodes: ~+-63000 at most) */
+    c1 = softclip_w(*ic1 >> 1) << 1;                    /* (the diodes: ~+-63000 at most, << FLT_SH) */
     v3 = in - *ic2;
     v1 = (int32_t)(((int64_t)c->a1 * c1 + (int64_t)c->a2 * v3) >> 13);
     v2 = *ic2 + (int32_t)(((int64_t)c->a2 * c1 + (int64_t)c->a3 * v3) >> 13);
-    *ic1 = clamp(2 * v1 - c1, -150000, 150000);
-    *ic2 = clamp(2 * v2 - *ic2, -150000, 150000);
+    *ic1 = clamp(2 * v1 - c1, -FW(150000), FW(150000));
+    *ic2 = clamp(2 * v2 - *ic2, -FW(150000), FW(150000));
     hp = in - (int32_t)(((int64_t)c->k * v1) >> 12) - v2;
     y = mo < 64 ? v2 + (int32_t)(((int64_t)(v1 - v2) * mo) >> 6) : v1 + (int32_t)(((int64_t)(hp - v1) * (mo - 64)) / 63);
     a = y < 0 ? -y : y;                                 /* (DIGITAL's soft knee) */
-    if (a > 16000) {
-        a = 16000 + (softclip((a - 16000) * 2) >> 1);
+    if (a > FW(16000)) {
+        a = FW(16000) + (softclip_w((a - FW(16000)) * 2) >> 1);
         y = y < 0 ? -a : a;
     }
     return y << 1;
@@ -528,7 +530,7 @@ static inline __attribute__((always_inline)) void mono_glide(int32_t *cs, int32_
  * pre 0: always filters (FM drums, sampler: at the top it still takes a little off the very highs, the sound they have always
  * had). pre > 0, an 808: wide open with no RES and TYPE at LP it isn't there at all (no cost, the sound bit for bit); closing it
  * starts from the sound's level (no click), and pre (Q12, its level trim) goes before it, so quiet machines ring and growl alike.
- * v->fcs = CUT's glide + 1, 0 = not started. Returns 1 when it filtered */
+ * d[] is at Q15 << FLT_SH, in and out. v->fcs = CUT's glide + 1, 0 = not started. Returns 1 when it filtered */
 static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, const vmod_t *m, int32_t mo, int32_t pre)
 {
     const int16_t *p = t->p;
@@ -561,7 +563,7 @@ static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, con
     ic2 = v->s[1];
     if (pre) {
         for (i = 0; i < n; i++)
-            d[i] = (d[i] * pre) >> 12;
+            d[i] = (int32_t)(((int64_t)d[i] * pre) >> 12);
         if (!cs) {
             ic1 = 0;
             ic2 = d[0] >> 1;
@@ -669,8 +671,8 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
         pd += id;
         if (drv)
             s = softclip(((s >> 2) * (drive >> 2)) >> 11);
-        s = mono_filter(&flt, mo, s, &ic1, &ic2);
-        out[i] += voice_amp(s, m, i);   /* full-scale sines: 6 dB below the others */
+        s = mono_filter(&flt, mo, FW(s), &ic1, &ic2);
+        out[i] += voice_amp_w(s, m, i);   /* full-scale sines: 6 dB below the others */
     }
     v->s[5] = cs;
     v->ph[0] = pa;

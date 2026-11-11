@@ -96,6 +96,19 @@ static inline __attribute__((always_inline)) int32_t softclip(int32_t x)
     return x < 0 ? -y : y;
 }
 
+/* the same at Q15 << FLT_SH, in and out (the FILTER page's filter): between the table's points a straight line, finely */
+#define FLT_SH 8
+#define FW(x) ((x) * (1 << FLT_SH))                   /* Q15 -> the filter's scale */
+static inline __attribute__((always_inline)) int32_t softclip_w(int32_t x)
+{
+    int32_t a = x < 0 ? -x : x, i = a >> (8 + FLT_SH), y;
+    if (i >= 256)
+        y = TANH_Q15[256] << FLT_SH;
+    else
+        y = (TANH_Q15[i] << FLT_SH) + (((TANH_Q15[i + 1] - TANH_Q15[i]) * (a & ((256 << FLT_SH) - 1))) >> 8);
+    return x < 0 ? -y : y;
+}
+
 /* xorshift32 */
 static inline __attribute__((always_inline)) uint32_t noise32(int32_t *st)
 {
@@ -156,6 +169,12 @@ static inline __attribute__((always_inline)) int32_t amp_at(const vmod_t *m, uin
 static inline __attribute__((always_inline)) int32_t voice_amp(int32_t s, const vmod_t *m, uint32_t i)
 {
     return (s * ((amp_at(m, i) * VOICE_FS) >> 15)) >> (15 - MIX_SH);
+}
+
+/* voice_amp for a sample at Q15 << FLT_SH (out of the FILTER page's filter): every bit on to the bus */
+static inline __attribute__((always_inline)) int32_t voice_amp_w(int32_t s, const vmod_t *m, uint32_t i)
+{
+    return (int32_t)(((int64_t)s * ((amp_at(m, i) * VOICE_FS) >> 15)) >> (15 + FLT_SH - MIX_SH));
 }
 
 /* linear up to k, then a soft knee: only the peaks above k saturate (|y| - k must stay < 2^30) */

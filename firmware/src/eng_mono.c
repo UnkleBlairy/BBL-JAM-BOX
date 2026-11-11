@@ -170,8 +170,8 @@ static AUDIO_RAM void mono_run(track_t *t, voice_t *v, int32_t *out, uint32_t n,
             y = softclip((int32_t)(((int64_t)y * drv) >> 15));
         if (fdrv)
             y = softclip(((y >> 2) * (drive >> 2)) >> 11);
-        y = mono_filter(&flt, mo, y, &ic1, &ic2);
-        out[i] += voice_amp(y, m, i);
+        y = mono_filter(&flt, mo, FW(y), &ic1, &ic2);
+        out[i] += voice_amp_w(y, m, i);
     }
     v->s[0] = ic1;
     v->s[1] = ic2;

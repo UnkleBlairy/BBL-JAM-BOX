@@ -663,14 +663,12 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     k = (uint32_t)AN_TRIM[h->mach % AN_N];
     dc = h->dc;
     {
-        int32_t fq[CTL];                              /* (the FILTER page's filter is Q15: it gets a copy) */
-        for (i = 0; i < n; i++)
-            fq[i] = d_[i] >> AN_SH;
-        if (RAMCALL(flt_run)(t, v, fq, n, m, p[P_FTYPE], (int32_t)k)) {
+#if FLT_SH != AN_SH
+#error "the FILTER page's filter takes the hit's scale as it is"
+#endif
+        if (RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], (int32_t)k)) {
             trim = VOICE_FS;
             dc = (int32_t)(((int64_t)dc * (int32_t)k) >> 12);
-            for (i = 0; i < n; i++)
-                d_[i] = AW(fq[i]);
         } else {
             k = 0;
         }

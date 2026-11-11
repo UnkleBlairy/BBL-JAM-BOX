@@ -318,8 +318,8 @@ def check(img, syms, dis, rt):
     else:
         notes.append(f".c1_text: {c1_insns} insns, only its job called")
     # numbers that only look like ROM addresses: clamps of audio words, -(32767 << OUT_SHIFT) (click.c) and
-    # -(16383 << MIX_SH) (mfx.c, the DJ filter's input)
-    ROM_LOOKALIKE = {(-(32767 << 7)) & 0xFFFFFFFF, (-(16383 << 8)) & 0xFFFFFFFF}
+    # -(16383 << MIX_SH) (mfx.c, the DJ filter's input), -(16000 << FLT_SH) (eng_digital.c mono_filter's knee)
+    ROM_LOOKALIKE = {(-(32767 << 7)) & 0xFFFFFFFF, (-(16383 << 8)) & 0xFFFFFFFF, (-(16000 << 8)) & 0xFFFFFFFF}
     for ln in dis.splitlines():     # nothing may call or load an address in the chip ROM
         mm = LINE.match(ln)
         if not mm:
