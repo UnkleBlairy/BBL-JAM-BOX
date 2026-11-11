@@ -8,7 +8,6 @@
 #define HALF_WORDS (HALF_FRAMES * 2u)
 #define DAC_TICKS 544u            /* TIMER4 ticks per I2S frame (24 MHz / 44,117.6 Hz) */
 #define CPU_AVG (4096u / HALF_FRAMES)   /* halves the load meter averages: ~93 ms whatever the half */
-#define OUT_SHIFT 7               /* Q15 -> 24-bit, -6 dBFS ceiling (M0f ran clean at -18 dBFS) */
 
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 
@@ -24,10 +23,13 @@ static volatile uint32_t audio_halves, audio_max_us;
 static volatile uint32_t t5_nested_ticks;              /* TIMER4 ticks TIMER5 spent nested in this ISR (main.c) */
 static uint32_t audio_cpu_rem;                         /* keep the fractional IIR step: no low-load bias */
 
-static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 -> 24 bit */
+static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c, Q16: master_out), then MASTER -> 24 bit */
 {
     uint32_t i;
+    int32_t mu = fx_usb_fixed ? MASTER_FULL : (int32_t)song.master_q12;   /* (USB LEVEL FIXED: MASTER after USB) */
     mix_block(out, n);
+    for (i = 0; i < 2u * n; i++)                        /* MASTER here, not in the mix: no bits lost at a low MASTER */
+        out[i] = (out[i] * mu) >> (13 - OUT_SHIFT);     /* Q16 x Q12 -> Q15 << OUT_SHIFT (65535 x 4096 fits) */
 #if FELUCCA_UAC
     uac_tap(out, n);                                    /* the USB audio input: the same master output */
 #endif
@@ -35,12 +37,8 @@ static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 
         usb_fixed_dac(out, n);                          /* (speaker, headphones) gets MASTER's (fx.c) */
     if (!scope_mix)                                     /* the HOME scope (SCOPE OUT): the music, before the click */
         for (i = 1; i < n; i += 2u)                     /* (MIX: fx.c mix_block took it) */
-            scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)out[2u * i];
+            scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)(out[2u * i] >> OUT_SHIFT);
     click_render(out, n);                               /* the metronome (click.c): the DAC only, not USB */
-    for (i = 0; i < n; i++) {
-        out[2u * i] *= 1 << OUT_SHIFT;
-        out[2u * i + 1u] *= 1 << OUT_SHIFT;
-    }
 }
 
 /* Overload: two halves in a row above 85 % (the render plus TIMER5 nested in it), fade one voice over the

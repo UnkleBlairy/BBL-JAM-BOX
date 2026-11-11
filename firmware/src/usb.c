@@ -1049,6 +1049,7 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
         uac.fill_hi = fill;
 }
 
+static inline int32_t uac_w16(int32_t v) { return (v + (1 << 6)) >> 7; }   /* audio.c's 24-bit word (Q15 << 7) to Q15 */
 static inline int32_t uac_s16(int32_t v)
 {
     return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
@@ -1067,7 +1068,7 @@ static __attribute__((noinline)) void uac_tap48(const int32_t *out, uint32_t n)
     }
     for (i = 0; i < n; i++) {
         uint32_t s = h & (RS_H - 1u);
-        int16_t l = (int16_t)uac_s16(out[2u * i]), r = (int16_t)uac_s16(out[2u * i + 1u]);
+        int16_t l = (int16_t)uac_s16(uac_w16(out[2u * i])), r = (int16_t)uac_s16(uac_w16(out[2u * i + 1u]));
         rs.l[s] = rs.l[s + RS_H] = l;
         rs.r[s] = rs.r[s + RS_H] = r;
         h++;
@@ -1141,8 +1142,8 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)   
     }
 #else
     for (i = 0; i < n; i++)
-        ua_ring[(w + i) & (UA_N - 1u)] = (uint32_t)(uint16_t)uac_s16(out[2u * i]) |
-                                         (uint32_t)(uint16_t)uac_s16(out[2u * i + 1u]) << 16;
+        ua_ring[(w + i) & (UA_N - 1u)] = (uint32_t)(uint16_t)uac_s16(uac_w16(out[2u * i])) |
+                                         (uint32_t)(uint16_t)uac_s16(uac_w16(out[2u * i + 1u])) << 16;
 #endif
     RING_PUBLISH();
     ua_w = w + n;

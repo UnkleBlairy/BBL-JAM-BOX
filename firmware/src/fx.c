@@ -19,14 +19,14 @@ static struct {
 
 
 /* master (2026-11-12, measured with tools/snd/bench.py): a -6 dB trim (six hits at full MASTER summed to +3 dBFS),
- * then a look-ahead limiter, then a knee. The old stage (tanh over the whole range + a limiter reacting within a
+ * then a look-ahead limiter, then a knee. The trim keeps its bit: master_out gives Q16 (65535 = full scale), and
+ * MASTER is applied after it at 24 bits (audio.c), so quiet tails and a low MASTER keep their detail. The old stage (tanh over the whole range + a limiter reacting within a
  * few samples) added distortion 30 dB under a single kick and 12 dB under six hits, and reshaped bass waves.
  * Limiter: the signal is delayed LIM_LA samples (1.45 ms); every LIM_SB samples the gain needed for the loudest
  * of the LIM_LA samples waiting is worked out, and the gain ramps down to it over the next LIM_SB samples, so it
  * is there before the peak comes out: no wave is ever squashed. It comes back up ~90 ms (>> 12). The knee is
  * straight up to LIM_T and bends only above it (a safety, the limiter keeps the signal under it). */
-#define OUT_TRIM 1                      /* >> 1: -6 dB */
-#define LIM_T 24576                     /* -2.5 dBFS: the limiter's ceiling and where the knee starts */
+#define LIM_T 49152                     /* -2.5 dBFS of the Q16 out: the limiter's ceiling and where the knee starts */
 #define LIM_LA 64
 #define LIM_SB 16
 static int32_t lim_dl[2 * LIM_LA], lim_pk[LIM_LA / LIM_SB], lim_cur, lim_g = 32768, lim_gt = 32768, lim_step;
@@ -36,13 +36,14 @@ static inline int32_t lim_knee(int32_t x)
     int32_t a = x < 0 ? -x : x;
     if (a <= LIM_T)
         return x;
-    a = LIM_T + (softclip((a - LIM_T) * 4) >> 2);          /* tanh over the last 2.5 dB, slope 1 at the knee */
+    a = LIM_T + (softclip((a - LIM_T) * 2) >> 1);          /* tanh over the last 2.5 dB, slope 1 at the knee: <= 65535 */
     return x < 0 ? -a : a;
 }
 /* MENU > USB LEVEL FIXED (for #42: record over USB with the speaker turned down): the mix goes to master_out at the
  * full MASTER level, USB audio takes that (audio.c uac_tap), and only then does MASTER scale what the DAC gets
  * (usb_fixed_dac). MASTER (0, the default): MASTER before master_out, as always (USB follows the knob) */
 static volatile uint8_t fx_usb_fixed;
+#define OUT_SHIFT 7               /* (audio.c) Q15 -> 24-bit, -6 dBFS ceiling (M0f ran clean at -18 dBFS) */
 #define MASTER_FULL 4096                /* main.c: the MASTER knob's top, Q12 */
 /* the MASTER pot (ADC 0..1023, smoothed in main.c) to its level, square law: 0 .. 4088 (Q12) */
 static inline uint32_t master_of_pot(uint32_t k10) { return (k10 * k10) >> 8; }
@@ -51,7 +52,7 @@ static __attribute__((noinline)) void usb_fixed_dac(int32_t *out, uint32_t n)   
     uint32_t i;
     int32_t m = (int32_t)song.master_q12;
     for (i = 0; i < 2u * n; i++)
-        out[i] = (out[i] * m) >> 12;                /* (|out| <= 32767 after the soft clip: fits) */
+        out[i] = (int32_t)(((int64_t)out[i] * m) >> 12);   /* (the 24-bit word) */
 }
 static volatile uint8_t fx_lowcut;     /* settings: 1 LOWCUT 12 dB/oct ~110 Hz, 2 BASS+ (the small speaker):
                                         * 12 dB/oct ~220 Hz plus the harmonics of the bass (spk_bass) */
@@ -122,7 +123,7 @@ static inline __attribute__((always_inline)) void master_out(int32_t *l, int32_t
         *r = lowcut1(*r, &lc_r2, &lce[3], sh) + b;
     }
     {
-        int32_t x = *l >> OUT_TRIM, y = *r >> OUT_TRIM, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, o;
+        int32_t x = *l, y = *r, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, o;
         uint32_t k = lim_i % LIM_LA;
         if (ay > ax)
             ax = ay;
@@ -518,7 +519,7 @@ static __attribute__((noinline)) void scope_take_mix(uint32_t n)
 static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
 {
     uint32_t i;
-    int32_t mg = fx_usb_fixed ? MASTER_FULL : (int32_t)song.master_q12;   /* (USB LEVEL FIXED: MASTER after) */
+    int32_t mg = MASTER_FULL;                       /* (MASTER: audio.c audio_block, at 24 bits) */
     for (i = 0; i < n; i++) {
         mix_l[i] = mulq12r(mix_l[i] + wet[i], mg);
         mix_r[i] = mulq12r(mix_r[i] + wet[i], mg);
@@ -621,7 +622,7 @@ static void mix_block(int32_t *out, uint32_t n)
 {
     uint32_t i;
     int perf;
-    int32_t mg = fx_usb_fixed ? MASTER_FULL : (int32_t)song.master_q12;   /* (USB LEVEL FIXED: MASTER after) */
+    int32_t mg = MASTER_FULL;                       /* (MASTER: audio.c audio_block, at 24 bits) */
     for (i = 0; i < n; i++)
         send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);

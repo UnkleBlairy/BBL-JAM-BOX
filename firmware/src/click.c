@@ -48,10 +48,10 @@ static __attribute__((noinline)) void click_render(int32_t *out, uint32_t n)
         env -= (env >> 8) + 1;
         if (env < 0)
             env = 0;
-        l = out[2u * i] + v;
-        r = out[2u * i + 1u] + v;
-        out[2u * i] = l > 32767 ? 32767 : l < -32767 ? -32767 : l;
-        out[2u * i + 1u] = r > 32767 ? 32767 : r < -32767 ? -32767 : r;
+        l = out[2u * i] + v * (1 << OUT_SHIFT);          /* (out: the 24-bit word, audio.c) */
+        r = out[2u * i + 1u] + v * (1 << OUT_SHIFT);
+        out[2u * i] = clamp(l, -(32767 << OUT_SHIFT), 32767 << OUT_SHIFT);
+        out[2u * i + 1u] = clamp(r, -(32767 << OUT_SHIFT), 32767 << OUT_SHIFT);
     }
     clk.s = s; clk.c = c; clk.env = env;
 }
