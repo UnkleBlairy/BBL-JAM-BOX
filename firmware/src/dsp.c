@@ -4,6 +4,10 @@
  * Voice output convention: add sample * amp to out[], where a full-scale
  * oscillator at amp = 1.0 (Q15 32767) contributes VOICE_FS. */
 #define VOICE_FS 24000           /* per-voice level: one voice peaks near -6 dBFS before the master */
+/* the mix bus (the voices' out[], the parts' sums, the dry mix, master_out) carries MIX_SH bits below Q15: a voice
+ * turned down by its envelope keeps its detail (at Q15 an 808 kick's tail at 0.6 s had grit 28 dB under it). The
+ * sends, the delay, the reverb and the comb's lines stay Q15 (16-bit memories) */
+#define MIX_SH 8
 
 static inline __attribute__((always_inline)) int32_t mulq15(int32_t a, int32_t b) { return (a * b) >> 15; }
 /* a * k / 65536 without 64-bit: a up to 2^31, k Q16 */
@@ -147,11 +151,11 @@ static inline __attribute__((always_inline)) int32_t amp_at(const vmod_t *m, uin
     return m->amp0 + ((x + ((x >> 31) & (CTL - 1))) >> CTL_LOG2);
 }
 
-/* a voice's sample s (Q15) at the amplitude ramp's sample i, scaled to the voice level (VOICE_FS);
- * engines whose signal peaks near half scale add it << 1 */
+/* a voice's sample s (Q15) at the amplitude ramp's sample i, scaled to the voice level (VOICE_FS), on the bus (Q15 << MIX_SH);
+ * engines whose signal peaks near half scale add it << 1. (s * the level fits as s * amp did) */
 static inline __attribute__((always_inline)) int32_t voice_amp(int32_t s, const vmod_t *m, uint32_t i)
 {
-    return mulq15(mulq15(s, amp_at(m, i)), VOICE_FS);
+    return (s * ((amp_at(m, i) * VOICE_FS) >> 15)) >> (15 - MIX_SH);
 }
 
 /* linear up to k, then a soft knee: only the peaks above k saturate (|y| - k must stay < 2^30) */

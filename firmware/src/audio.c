@@ -29,7 +29,7 @@ static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c, Q16: maste
     int32_t mu = fx_usb_fixed ? MASTER_FULL : (int32_t)song.master_q12;   /* (USB LEVEL FIXED: MASTER after USB) */
     mix_block(out, n);
     for (i = 0; i < 2u * n; i++)                        /* MASTER here, not in the mix: no bits lost at a low MASTER */
-        out[i] = (out[i] * mu) >> (13 - OUT_SHIFT);     /* Q16 x Q12 -> Q15 << OUT_SHIFT (65535 x 4096 fits) */
+        out[i] = mulq12r(out[i], mu) >> (1 + MIX_SH - OUT_SHIFT);   /* (Q16 << MIX_SH) x Q12 -> Q15 << OUT_SHIFT */
 #if FELUCCA_UAC
     uac_tap(out, n);                                    /* the USB audio input: the same master output */
 #endif

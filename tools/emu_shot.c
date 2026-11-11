@@ -4,9 +4,10 @@
  *   keyd:n (held) keyu, wav:F (2 s of the left channel, float32), playing? (prints), state?, tapms:button,ms, ms:n, any other word = save the screen there as PPM) */
 #include <time.h>
 #include <stdio.h>
-static FILE *pref; static void bench_pre(int l,int r){ if(pref){ float v[2]={l/32768.f,r/32768.f}; fwrite(v,4,2,pref);} }
+static FILE *pref; static void bench_pre(int l,int r);
 #define BENCH_TAP(l, r) bench_pre(l, r)
 #include "felucca_web.c"
+static void bench_pre(int l,int r){ if(pref){ float v[2]={l/(32768.f*(1<<MIX_SH)),r/(32768.f*(1<<MIX_SH))}; fwrite(v,4,2,pref);} }   /* (the bus: Q15 << MIX_SH) */
 static FILE *recf;   /* rec:F .. the left channel of everything that runs after it, float32 */
 static void run(double ms){ uint32_t n=(uint32_t)(ms*44.1), k; for(k=0;k<n;k+=128){ web_render(128); if(recf) fwrite(out_l,4,128,recf);} }
 static void tap(uint32_t b){ web_buttons(1u<<b); run(80); web_buttons(0); run(150); }
@@ -58,6 +59,7 @@ int main(int argc,char**argv){
     else if(!strcmp(s,"m1?")) printf("m1 src=%d dst=%d amt=%d tm_dn=%u\n", TSEL->p[P_M1SRC], TSEL->p[P_M1DST], TSEL->p[P_M1AMT], tm_dn);
     else if(!strcmp(s,"fx?")) printf("sel=%u fxt=%u page=%s amp=%d L1=%d/%d/%d/%d L2=%d/%d/%d/%d dly=%d trig=%llx len=%d lk0=%x v0amp=%d ov=%u pos=%u\n", song.sel, fxl_sel, PAGES[ui.page].title, song.g[G_AMP], song.g[G_F1RATE], song.g[G_F1WAVE], song.g[G_F1DEST], song.g[G_F1AMT], song.g[G_F2RATE], song.g[G_F2WAVE], song.g[G_F2DEST], song.g[G_F2AMT], TSEL->p[P_DLY], (unsigned long long)fxl.trig, fxl.len, fxl.lk[0], fxl.v[0][11], mg_ov_n, fxl_pos);
     else if(!strncmp(s,"mach:",5)) { int t,m; sscanf(s+5,"%d,%d",&t,&m); machine_set(&trk[t],(uint32_t)m); run(100); }   /* track t to machine m (engines.c MACHINES row) */
+    else if(!strncmp(s,"g:",2)) { int i,v; sscanf(s+2,"%d,%d",&i,&v); song.g[i]=(int16_t)v; }   /* a global (core.h G_* number) set straight */
     else if(!strncmp(s,"p:",2)) { int t,i,v; sscanf(s+2,"%d,%d,%d",&t,&i,&v); trk[t].p[i]=(int16_t)v; }   /* a parameter (core.h P_* number) set straight */
     else if(!strcmp(s,"dests?")) { const param_desc_t *d=&TP[P_M1DST]; song.sel=0; for(int m=0;m<(int)NELEM(MACHINES);m++){ machine_set(&trk[0],(uint32_t)m); run(50); printf("%s:",MACHINES[m].pill); int v=0,n=0; for(;;){ int w=param_turn(d,v,1); if(w==v) break; v=w; n++; printf(" %s",tm_name(&trk[0],(uint32_t)v)); } int b=0,c=0; for(;;){ int w=param_turn(d,v,-1); if(w==v) break; v=w; c++; } int big=param_turn(d,0,1000); printf("  [n=%d back=%d end=%s gaugeEnd=%d]\n",n,c,tm_name(&trk[0],(uint32_t)big),enum_rank(d,big)); } }   /* each machine's LFO DEST list, walked by the knob
     else if(!strcmp(s,"play")) { web_buttons(1u<<B_PLAY); run(60); web_buttons(0); }   /* PLAY pressed and let go (60 ms) */

@@ -663,7 +663,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             y += (dc * h->dcn) >> 6;                      /* (/ AN_DECLICK) */
             h->dcn--;
         }
-        out[i] += (int32_t)(((int64_t)mulq15(y, amp_at(m, i)) * trim) >> 15);   /* (voice_amp, with AN_TRIM) */
+        out[i] += (int32_t)(((int64_t)y * amp_at(m, i) * trim) >> (30 - MIX_SH));   /* (voice_amp, with AN_TRIM) */
     }
     if (k)
         h->last = (h->last << 8) / (int32_t)(k >> 4);

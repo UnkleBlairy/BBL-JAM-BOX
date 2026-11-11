@@ -317,13 +317,16 @@ def check(img, syms, dis, rt):
         errors.append(".c1_text: the second core's waiting loop is missing (firmware/hal/fm1_cpu1.h fm1_c1_main)")
     else:
         notes.append(f".c1_text: {c1_insns} insns, only its job called")
+    # numbers that only look like ROM addresses: clamps of audio words, -(32767 << OUT_SHIFT) (click.c) and
+    # -(16383 << MIX_SH) (mfx.c, the DJ filter's input)
+    ROM_LOOKALIKE = {(-(32767 << 7)) & 0xFFFFFFFF, (-(16383 << 8)) & 0xFFFFFFFF}
     for ln in dis.splitlines():     # nothing may call or load an address in the chip ROM
         mm = LINE.match(ln)
         if not mm:
             continue
         for v in re.findall(r"= (-?\d+) <|call -?\d+ <[^:>]*: ([0-9a-f]+) >", mm.group(3)):
             val = (int(v[0]) & 0xFFFFFFFF) if v[0] else int(v[1], 16) & 0xFFFFFFFF
-            if 0xFFC00000 <= val < 0xFFD00000:
+            if 0xFFC00000 <= val < 0xFFD00000 and val not in ROM_LOOKALIKE:
                 errors.append(f"reference to ROM address {val:#010x}")
     if len(img) > APP_SLOT:
         errors.append(f"image {len(img)} B exceeds the app slot")

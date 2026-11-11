@@ -91,15 +91,19 @@ static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t
         int32_t l = bl[i], r = br[i];
         mfx.dj_a += clamp(djt - mfx.dj_a, -MFX_CSLOPE, MFX_CSLOPE);   /* (~23 ms in / out: a lock, a macro, no click) */
         if (mfx.dj_a) {
-            int32_t xl = clamp(l >> 3, -16383, 16383), xr = clamp(r >> 3, -16383, 16383), fl, fr2;
+            /* (on the bus: the states keep its MIX_SH bits, so the products are 64-bit) */
+            int32_t xl = clamp(l >> 3, -(16383 << MIX_SH), 16383 << MIX_SH), xr = clamp(r >> 3, -(16383 << MIX_SH), 16383 << MIX_SH), fl, fr2;
             int32_t *z = mfx.z, v3, v1, v2;
-            v3 = xl - z[1]; v1 = (c[0] * z[0] + c[1] * v3) >> 14; v2 = z[1] + ((c[1] * z[0] + c[2] * v3) >> 14);
-            z[0] = clamp(2 * v1 - z[0], -65535, 65535); z[1] = clamp(2 * v2 - z[1], -65535, 65535);
-            fl = mfx.hp ? xl - ((k * v1) >> 14) - v2 : v2;
+#define MFX_ZM (65535 << MIX_SH)
+            v3 = xl - z[1]; v1 = (int32_t)(((int64_t)c[0] * z[0] + (int64_t)c[1] * v3) >> 14);
+            v2 = z[1] + (int32_t)(((int64_t)c[1] * z[0] + (int64_t)c[2] * v3) >> 14);
+            z[0] = clamp(2 * v1 - z[0], -MFX_ZM, MFX_ZM); z[1] = clamp(2 * v2 - z[1], -MFX_ZM, MFX_ZM);
+            fl = mfx.hp ? xl - (int32_t)(((int64_t)k * v1) >> 14) - v2 : v2;
             z += 2;
-            v3 = xr - z[1]; v1 = (c[0] * z[0] + c[1] * v3) >> 14; v2 = z[1] + ((c[1] * z[0] + c[2] * v3) >> 14);
-            z[0] = clamp(2 * v1 - z[0], -65535, 65535); z[1] = clamp(2 * v2 - z[1], -65535, 65535);
-            fr2 = mfx.hp ? xr - ((k * v1) >> 14) - v2 : v2;
+            v3 = xr - z[1]; v1 = (int32_t)(((int64_t)c[0] * z[0] + (int64_t)c[1] * v3) >> 14);
+            v2 = z[1] + (int32_t)(((int64_t)c[1] * z[0] + (int64_t)c[2] * v3) >> 14);
+            z[0] = clamp(2 * v1 - z[0], -MFX_ZM, MFX_ZM); z[1] = clamp(2 * v2 - z[1], -MFX_ZM, MFX_ZM);
+            fr2 = mfx.hp ? xr - (int32_t)(((int64_t)k * v1) >> 14) - v2 : v2;
             l = pf_mix(l, fl << 3, mfx.dj_a);
             r = pf_mix(r, fr2 << 3, mfx.dj_a);
         } else {
@@ -116,8 +120,8 @@ static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t
             p0 = (uint32_t)(rd >> 8) % MFX_CB;
             fq = (uint32_t)rd & 255u;
             p1 = (p0 + 1u) % MFX_CB;
-            x[0] = clamp(l >> 2, -32767, 32767);
-            x[1] = clamp(r >> 2, -32767, 32767);
+            x[0] = clamp(l >> (2 + MIX_SH), -32767, 32767);   /* (the line is 16-bit: Q15) */
+            x[1] = clamp(r >> (2 + MIX_SH), -32767, 32767);
             for (ch = 0; ch < 2; ch++) {
                 int32_t d = mfx_cb[ch][p0] + (((int32_t)mfx_cb[ch][p1] - mfx_cb[ch][p0]) * (int32_t)fq >> 8), y;
                 mfx.lp[ch] += (int32_t)(((int64_t)(d - mfx.lp[ch]) * damp) >> 15);
@@ -129,8 +133,8 @@ static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t
             }
             mfx.w = (mfx.w + 1u) % MFX_CB;
             mfx.dirty = 1;
-            l = pf_mix(l, wet[0] << 2, m);
-            r = pf_mix(r, wet[1] << 2, m);
+            l = pf_mix(l, wet[0] * (1 << (2 + MIX_SH)), m);
+            r = pf_mix(r, wet[1] * (1 << (2 + MIX_SH)), m);
         }
         bl[i] = l;
         br[i] = r;

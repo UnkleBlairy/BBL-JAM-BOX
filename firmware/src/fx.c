@@ -27,6 +27,7 @@ static struct {
  * is there before the peak comes out: no wave is ever squashed. It comes back up ~90 ms (>> 12). The knee is
  * straight up to LIM_T and bends only above it (a safety, the limiter keeps the signal under it). */
 #define LIM_T 49152                     /* -2.5 dBFS of the Q16 out: the limiter's ceiling and where the knee starts */
+#define LIM_TB (LIM_T << MIX_SH)        /* .. on the bus (master_out works at Q16 << MIX_SH) */
 #define LIM_LA 64
 #define LIM_SB 16
 static int32_t lim_dl[2 * LIM_LA], lim_pk[LIM_LA / LIM_SB], lim_cur, lim_g = 32768, lim_gt = 32768, lim_step;
@@ -34,9 +35,9 @@ static uint32_t lim_i;
 static inline int32_t lim_knee(int32_t x)
 {
     int32_t a = x < 0 ? -x : x;
-    if (a <= LIM_T)
+    if (a <= LIM_TB)
         return x;
-    a = LIM_T + (softclip((a - LIM_T) * 2) >> 1);          /* tanh over the last 2.5 dB, slope 1 at the knee: <= 65535 */
+    a = LIM_TB + ((softclip(((a - LIM_TB) >> MIX_SH) * 2) >> 1) << MIX_SH);   /* tanh over the last 2.5 dB, slope 1 at the knee: <= 65535 */
     return x < 0 ? -a : a;
 }
 /* MENU > USB LEVEL FIXED (for #42: record over USB with the speaker turned down): the mix goes to master_out at the
@@ -63,12 +64,12 @@ static int32_t lc_l1, lc_l2, lc_r1, lc_r2, dc_l, dc_r, dce_l, dce_r;
  * part of the step is lost: the state follows the input exactly, down to 0 after the sound stops.
  * (A rounded step of (x - dc) / 4096 would stop moving at |x - dc| < 2048 and leave an offset of up
  * to +-31 at the output after silence.) */
-static inline int32_t dc_block(int32_t x, int32_t *dc, int32_t *err)
+static inline int32_t dc_block(int32_t x, int32_t *dc, int32_t *err)   /* (the bus's MIX_SH bits are its fraction now) */
 {
-    int32_t e = (x << 6) - *dc + *err, d = e >> 12;
+    int32_t e = x - *dc + *err, d = e >> 12;
     *err = e - (d << 12);
     *dc += d;
-    return x - ((*dc + 32) >> 6);
+    return x - *dc;
 }
 
 static int32_t lce[4];
@@ -110,13 +111,13 @@ static inline __attribute__((always_inline)) void master_out(int32_t *l, int32_t
 {
 
 #ifdef BENCH_TAP
-    BENCH_TAP(*l, *r);                                  /* tools/emu_shot.c: the mix before the output stage */
+    BENCH_TAP(*l, *r);                                  /* tools/emu_shot.c: the mix before the output stage (Q15 << MIX_SH) */
 #endif
     *l = dc_block(*l, &dc_l, &dce_l);
     *r = dc_block(*r, &dc_r, &dce_r);
     if (fx_lowcut) {                  /* two one-pole high-passes, error feedback as dc_block (the */
         uint32_t sh = fx_lowcut == 2u ? 5u : 6u;    /* rounded step stopped at |x - lc| < 32: an offset) */
-        int32_t b = fx_lowcut == 2u ? spk_bass((*l + *r) >> 1) : 0;
+        int32_t b = fx_lowcut == 2u ? spk_bass((*l + *r) >> (1 + MIX_SH)) * (1 << MIX_SH) : 0;
         *l = lowcut1(*l, &lc_l1, &lce[0], sh);
         *l = lowcut1(*l, &lc_l2, &lce[1], sh) + b;
         *r = lowcut1(*r, &lc_r1, &lce[2], sh);
@@ -141,7 +142,7 @@ static inline __attribute__((always_inline)) void master_out(int32_t *l, int32_t
             for (j = 0; j < LIM_LA / LIM_SB; j++)
                 if (lim_pk[j] > m)
                     m = lim_pk[j];
-            lim_gt = m > LIM_T ? (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)m) : 32768;
+            lim_gt = m > LIM_TB ? (int32_t)(((uint32_t)LIM_T << 15) / ((uint32_t)m >> MIX_SH)) : 32768;
             lim_step = lim_gt < lim_g ? (lim_gt - lim_g) / LIM_SB - 1 : 0;   /* down: there in LIM_SB samples */
         }
         if (lim_step) {
@@ -327,8 +328,8 @@ static __attribute__((noinline)) void rev_side_mix(int32_t *l, int32_t *r, uint3
 {
     uint32_t i;
     for (i = 0; i < n; i++) {
-        l[i] += rev_side[i];
-        r[i] -= rev_side[i];
+        l[i] += rev_side[i] * (1 << MIX_SH);
+        r[i] -= rev_side[i] * (1 << MIX_SH);
     }
 }
 
@@ -366,15 +367,15 @@ static AUDIO_RAM void mix_spread(track_t *t, int32_t *b, uint32_t n SM_DECL)
         d[i] = (d[i] << 1) - b[i];                      /* left - right */
     for (i = 0; i < n; i++) {
         int32_t x = mulq12r(b[i], lvl), a = x < 0 ? -x : x, y = mulq12r(d[i], lvl);
-        int32_t xs = clamp(x, -xmax, xmax);
+        int32_t xs = clamp(x >> MIX_SH, -xmax, xmax);    /* (the sends: Q15) */
         if (a > pk)
             pk = a;
         if (dl)
             SM(d)[i] += mulq15(xs, dl);
         if (r)
             SM(v)[i] += mulq15(xs, r);
-        SM(l)[i] += ((x * glm) >> 12) + ((y * gld) >> 12);
-        SM(r)[i] += ((x * grm) >> 12) + ((y * grd) >> 12);
+        SM(l)[i] += mulq12r(x, glm) + mulq12r(y, gld);
+        SM(r)[i] += mulq12r(x, grm) + mulq12r(y, grd);
     }
     t->peak = pk;
 }
@@ -415,15 +416,15 @@ static AUDIO_RAM void mix_glide(track_t *t, const int32_t *b, uint32_t n, const 
         rv = c[4] >> 8;
         x = mulq12r(b[i], c[0] >> 8);
         a = x < 0 ? -x : x;
-        xs = clamp(x, -xm, xm);
+        xs = clamp(x >> MIX_SH, -xm, xm);
         if (a > pk)
             pk = a;
         if (dv)
             SM(d)[i] += mulq15(xs, dv);
         if (rv)
             SM(v)[i] += mulq15(xs, rv);
-        SM(l)[i] += (x * (c[1] >> 8)) >> 12;
-        SM(r)[i] += (x * (c[2] >> 8)) >> 12;
+        SM(l)[i] += mulq12r(x, c[1] >> 8);
+        SM(r)[i] += mulq12r(x, c[2] >> 8);
     }
     t->peak = pk;
 }
@@ -434,15 +435,15 @@ static AUDIO_RAM void mix_plain(track_t *t, const int32_t *b, uint32_t n, int32_
     uint32_t i;
     for (i = 0; i < n; i++) {
         int32_t x = mulq12r(b[i], lvl), a = x < 0 ? -x : x;   /* pre-shift: 8 loud voices */
-        int32_t xs = clamp(x, -xmax, xmax);             /* sends: mulq15 would overflow */
+        int32_t xs = clamp(x >> MIX_SH, -xmax, xmax);   /* sends (Q15): mulq15 would overflow */
         if (a > pk)
             pk = a;
         if (d)
             SM(d)[i] += mulq15(xs, d);
         if (r)
             SM(v)[i] += mulq15(xs, r);
-        SM(l)[i] += (x * gl) >> 12;
-        SM(r)[i] += (x * gr) >> 12;
+        SM(l)[i] += mulq12r(x, gl);
+        SM(r)[i] += mulq12r(x, gr);
     }
     t->peak = pk;
 }
@@ -512,7 +513,7 @@ static __attribute__((noinline)) void scope_take_mix(uint32_t n)
 {
     uint32_t i;
     for (i = 1; i < n; i += 2u)                         /* (((x >> 2) * MASTER_FULL) >> 10 is x) */
-        scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)clamp(mix_l[i] + wet[i], -32767, 32767);
+        scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)clamp((mix_l[i] >> MIX_SH) + wet[i], -32767, 32767);
 }
 
 /* the master with the FX layer's effects between its level and master_out (perform.c) */
@@ -521,10 +522,18 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
     uint32_t i;
     int32_t mg = MASTER_FULL;                       /* (MASTER: audio.c audio_block, at 24 bits) */
     for (i = 0; i < n; i++) {
-        mix_l[i] = mulq12r(mix_l[i] + wet[i], mg);
-        mix_r[i] = mulq12r(mix_r[i] + wet[i], mg);
+        mix_l[i] = mulq12r(mix_l[i] + wet[i] * (1 << MIX_SH), mg);
+        mix_r[i] = mulq12r(mix_r[i] + wet[i] * (1 << MIX_SH), mg);
+    }
+    for (i = 0; i < n; i++) {                           /* (the beat repeats' 16-bit loop: Q15 while they run) */
+        mix_l[i] >>= MIX_SH;
+        mix_r[i] >>= MIX_SH;
     }
     perf_block(mix_l, mix_r, n);
+    for (i = 0; i < n; i++) {
+        mix_l[i] *= 1 << MIX_SH;
+        mix_r[i] *= 1 << MIX_SH;
+    }
     RAMCALL(mfx_block)(mix_l, mix_r, n);
     for (i = 0; i < n; i++) {
         int32_t l = mix_l[i], r = mix_r[i];
@@ -595,8 +604,8 @@ static AUDIO_RAM void mix_gain(const int32_t *wet, int32_t mg, uint32_t n)
 {
     uint32_t i;
     for (i = 0; i < n; i++) {
-        mix_l[i] = mulq12r(mix_l[i] + wet[i], mg);
-        mix_r[i] = mulq12r(mix_r[i] + wet[i], mg);
+        mix_l[i] = mulq12r(mix_l[i] + wet[i] * (1 << MIX_SH), mg);
+        mix_r[i] = mulq12r(mix_r[i] + wet[i] * (1 << MIX_SH), mg);
     }
 }
 static AUDIO_RAM void mix_out(int32_t *out, uint32_t n)
@@ -671,7 +680,7 @@ static void mix_block(int32_t *out, uint32_t n)
     mod_g_end();
     RAMCALL(mix_out)(out, n);
     for (i = 0; i < n; i++)                             /* still heard? (reverb and delay tails: flash saves wait, persist.c) */
-        if (out[2u * i] > HEARD_Q15 || out[2u * i] < -HEARD_Q15 || out[2u * i + 1u] > HEARD_Q15 || out[2u * i + 1u] < -HEARD_Q15) {
+        if (out[2u * i] > HEARD_Q15 << MIX_SH || out[2u * i] < -(HEARD_Q15 << MIX_SH) || out[2u * i + 1u] > HEARD_Q15 << MIX_SH || out[2u * i + 1u] < -(HEARD_Q15 << MIX_SH)) {
             audio_heard_ms = fm1_ms;
             break;
         }
