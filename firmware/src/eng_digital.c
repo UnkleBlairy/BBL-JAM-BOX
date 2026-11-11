@@ -180,7 +180,7 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
     uint32_t ph0, ph1, ph2, ph4;
     uint32_t mach = FELUCCA_SIMPLE ? (uint32_t)p[P_E7] % 6u : 0u, mi0 = 0, mi1 = 0, mi2 = 0;   /* 0 = SYN, 1 BD 2 SD 3 HH 4 CYM 5 PERC */
     int32_t mT = 32767, mA = 0, mB = 0, mC = 0, mD = 0, mE = 0, mF = 0, mG = 0, mH = 0, mR = 1, mHold = 0;
-    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], d_[CTL];
+    int32_t drive = 32768 + smq(t, SK_DRV) * 2, drv = smq(t, SK_DRV), d_[CTL];   /* (smooth.c: Q8) */
     /* modulator envelope: decays (MODDEC) towards 25 %, per block */
     if (!mach)
         v->s[4] += mulq16((1 << 22) - v->s[4], ENV_EXP[p[P_E5] & 127]);
@@ -486,13 +486,19 @@ static AUDIO_RAM void mono_fcoef(mono_flt_t *c, int32_t cut, int32_t res)
     g = SVF_G[i];
     if (i < 127)
         g += ((SVF_G[i + 1] - g) * (cut & 255)) >> 8;
-    res = clamp(res, 0, 127);
-    c->k = res < 64 ? 8192 - res * 2400 / 64 : 5792 - (res - 64) * 6200 / 63;   /* (2.0 .. 1.41 .. -0.1) */
+    res = clamp(res, 0, 127 << 8);                      /* (Q8: smooth.c) */
+    c->k = res < (64 << 8) ? 8192 - res * 2400 / (64 << 8) : 5792 - (res - (64 << 8)) * 6200 / (63 << 8);   /* (2.0 .. 1.41 .. -0.1) */
     den = 4096 + ((g * (g + c->k)) >> 12);
     den = den < 1024 ? 1024 : den;
     c->a1 = (int32_t)((4096u << 13) / (uint32_t)den);
     c->a2 = (int32_t)(((int64_t)c->a1 * g) >> 12);
     c->a3 = (int32_t)(((int64_t)c->a2 * g) >> 12);
+}
+/* the blend LP (0) .. BP (64) .. HP (127) of a Q8 knob value (smooth.c), as mono_filter takes it: Q14, BP at 16384 */
+static inline __attribute__((always_inline)) int32_t flt_mo8(int32_t q8)
+{
+    q8 = clamp(q8, 0, 127 << 8);
+    return q8 < 16384 ? q8 : 16384 + (q8 - 16384) * 64 / 63;
 }
 /* in and out at Q15 << FLT_SH (dsp.c), the states too: a low cutoff's states move by less than a Q15 step a sample, so at
  * Q15 a quiet tail got grit from the rounding (as the 808 voices did) */
@@ -506,7 +512,7 @@ static inline __attribute__((always_inline)) int32_t mono_filter(const mono_flt_
     *ic1 = clamp(2 * v1 - c1, -FW(150000), FW(150000));
     *ic2 = clamp(2 * v2 - *ic2, -FW(150000), FW(150000));
     hp = in - (int32_t)(((int64_t)c->k * v1) >> 12) - v2;
-    y = mo < 64 ? v2 + (int32_t)(((int64_t)(v1 - v2) * mo) >> 6) : v1 + (int32_t)(((int64_t)(hp - v1) * (mo - 64)) / 63);
+    y = mo < 16384 ? v2 + (int32_t)(((int64_t)(v1 - v2) * mo) >> 14) : v1 + (int32_t)(((int64_t)(hp - v1) * (mo - 16384)) >> 14);
     a = y < 0 ? -y : y;                                 /* (DIGITAL's soft knee) */
     if (a > FW(16000)) {
         a = FW(16000) + (softclip_w((a - FW(16000)) * 2) >> 1);
@@ -534,8 +540,8 @@ static inline __attribute__((always_inline)) void mono_glide(int32_t *cs, int32_
 static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, const vmod_t *m, int32_t mo, int32_t pre)
 {
     const int16_t *p = t->p;
-    int32_t ct = (p[P_FLT_CUT] << 8) + m->cutoff, cut = p[P_FLT_KTR] * (v->pitch16 - 60 * 16) >> 4;
-    int32_t fe = v->s[2], fs = v->s[3], sus = (int32_t)p[P_FE_SUS] * (1 << 17), res = p[P_FLT_RES], cs = v->fcs, ic1, ic2;
+    int32_t ct = smq(t, SK_CUT) + m->cutoff, cut = smq(t, SK_KTR) * (v->pitch16 - 60 * 16) >> 12;   /* (smooth.c: Q8) */
+    int32_t fe = v->s[2], fs = v->s[3], sus = smq(t, SK_FESUS) << 9, res = smq(t, SK_RES), cs = v->fcs, ic1, ic2;
     uint32_t i;
     mono_flt_t flt;
     if (!v->gate)
@@ -551,7 +557,7 @@ static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, con
     fe = clamp(fe, 0, 1 << 24);
     v->s[2] = fe;
     v->s[3] = fs;
-    cut += ((fe >> 9) * p[P_FE_AMT]) >> 6;
+    cut += ((fe >> 9) * smq(t, SK_FEAMT)) >> 14;
     if (v == &t->v[t->m_vi])
         t->m_fenv = fe >= (1 << 24) ? 32767 : fe >> 9;
     mo = clamp(mo, 0, 127);
@@ -559,6 +565,7 @@ static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, con
         v->fcs = 0;                                   /* (open, its glide there too) */
         return 0;
     }
+    mo = flt_mo8(mo << 8);                              /* (the blend, Q14) */
     ic1 = v->s[0];
     ic2 = v->s[1];
     if (pre) {
@@ -574,7 +581,7 @@ static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, con
             mono_glide(&cs, ct);
             mono_fcoef(&flt, cs - 1 + cut, res);
         }
-        d[i] = mono_filter(&flt, mo, d[i], &ic1, &ic2);
+        d[i] = mono_filter(&flt, mo, d[i], &ic1, &ic2);   /* (mo: Q14 by now) */
     }
     v->fcs = cs;
     v->s[0] = ic1;
@@ -591,35 +598,36 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
 {
     const int16_t *p = t->p;
     uint32_t i, alg = (uint32_t)clamp(p[P_E0], 0, 7), ab = (uint32_t)clamp(p[P_E1], 0, SYN_NAB - 1), ra, rb;
-    int32_t fb = clamp(p[P_FM3_LEVEL], 0, 127), dt = clamp(p[P_FM4_LEVEL], 0, 127);
+    int32_t fb = clamp(smq(t, SK_FB), 0, 127 << 8), dt = clamp(smq(t, SK_DT), 0, 127 << 8);   /* (smooth.c: Q8) */
+    uint32_t fbk = (uint32_t)(fb * 2065) >> 8;             /* (FB as digital_mod's index x its 2065, Q8 in: SYN_FB) */
     int32_t ec, ed, kc, kd;
     /* MIX glides, sample by sample (Q16; v->fcs = it + 1, 0 = a new voice: at the value at once), at most SYN_MIX_MAX a
      * block (all the way in ~60 ms, long enough to join a quick turn's jumps): stepping it each block clicked. Standing still it is exactly the plain mix */
-    int32_t mixt = clamp(p[P_E6], 0, 127) << 16, mixq = v->fcs ? v->fcs - 1 : mixt, mixd = clamp(mixt - mixq, -SYN_MIX_MAX, SYN_MIX_MAX);
+    int32_t mixt = clamp(smq(t, SK_E6), 0, 127 << 8) << 8, mixq = v->fcs ? v->fcs - 1 : mixt, mixd = clamp(mixt - mixq, -SYN_MIX_MAX, SYN_MIX_MAX);
     int32_t mixs = mixd >> CTL_LOG2;
     v->fcs = mixq + mixd + 1;
     for (ra = 0; ab >= 9u - ra; ra++)                 /* (the pair's A and B: row ra, A <= B) */
         ab -= 9u - ra;
     rb = ra + ab;
-    uint32_t dti = (uint32_t)(((uint64_t)m->inc * (uint32_t)dt * 119u) >> 20);   /* DTUN: up to ~1.45 % (25 cents) */
+    uint32_t dti = (uint32_t)(((uint64_t)m->inc * (uint32_t)dt * 119u) >> 28);   /* DTUN: up to ~1.45 % (25 cents) */
     uint32_t ia = fm_ratio_inc(m->inc + dti, SYN_ABR[ra]), ib = fm_ratio_inc(m->inc - dti, SYN_ABR[rb]);
     uint32_t ic = fm_ratio_inc(m->inc, SYN_R[clamp(p[P_E2], 0, SYN_NR - 1)]);
     uint32_t id = fm_ratio_inc(m->inc, SYN_R[clamp(p[P_E3], 0, SYN_NR - 1)]);
     /* the modulator envelopes, one block on: the depths 0..2032 (AMT x envelope) */
-    int32_t ec0 = v->s[4], ed0 = (int32_t)((uint32_t)v->s[3] >> 4), kca = clamp(p[P_E4], 0, 127), kda = clamp(p[P_E5], 0, 127);
+    int32_t ec0 = v->s[4], ed0 = (int32_t)((uint32_t)v->s[3] >> 4), kca = clamp(smq(t, SK_E4), 0, 127 << 8), kda = clamp(smq(t, SK_E5), 0, 127 << 8);   /* (Q8) */
     ec = syn_env(ec0, p[P_FM3_ATK], p[P_FM3_DEC]);
     ed = syn_env(ed0, p[P_FM4_ATK], p[P_FM4_DEC]);
     v->s[4] = ec;
     /* ... ramped sample by sample across the block (Q16 here, Q5 in SYN_M): a depth that jumped each block made tones
      * 1378 Hz apart, a stepped crunch on every note. The << 5 divides by CTL exactly, so the ramp never jumps */
-    kc = (kca * ((ec0 & (SYN_ATTACK - 1)) >> 9)) << 5;
-    kd = (kda * ((ed0 & (SYN_ATTACK - 1)) >> 9)) << 5;
-    int32_t kcs = (((kca * ((ec & (SYN_ATTACK - 1)) >> 9)) << 5) - kc) >> CTL_LOG2;
-    int32_t kds = (((kda * ((ed & (SYN_ATTACK - 1)) >> 9)) << 5) - kd) >> CTL_LOG2;
+    kc = (kca * ((ec0 & (SYN_ATTACK - 1)) >> 9)) >> 3;    /* (kca Q8: >> 8 << 5) */
+    kd = (kda * ((ed0 & (SYN_ATTACK - 1)) >> 9)) >> 3;
+    int32_t kcs = (((kca * ((ec & (SYN_ATTACK - 1)) >> 9)) >> 3) - kc) >> CTL_LOG2;
+    int32_t kds = (((kda * ((ed & (SYN_ATTACK - 1)) >> 9)) >> 3) - kd) >> CTL_LOG2;
     /* the filter and its envelope (as the legacy path) */
-    int32_t ct = (p[P_FLT_CUT] << 8) + m->cutoff, cut = p[P_FLT_KTR] * (v->pitch16 - 60 * 16) >> 4;
+    int32_t ct = smq(t, SK_CUT) + m->cutoff, cut = smq(t, SK_KTR) * (v->pitch16 - 60 * 16) >> 12;   /* (smooth.c: Q8) */
     {
-        int32_t fe = v->s[2], fs = v->s[3] & 7, sus = (int32_t)p[P_FE_SUS] * (1 << 17);
+        int32_t fe = v->s[2], fs = v->s[3] & 7, sus = smq(t, SK_FESUS) << 9;
         if (!v->gate)
             fs = 4;
         if (fs == 1) {
@@ -633,12 +641,12 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
         fe = clamp(fe, 0, 1 << 24);
         v->s[2] = fe;
         v->s[3] = fs | (int32_t)((uint32_t)ed << 4);
-        cut += ((fe >> 9) * p[P_FE_AMT]) >> 6;
+        cut += ((fe >> 9) * smq(t, SK_FEAMT)) >> 14;
         if (v == &t->v[t->m_vi])
             t->m_fenv = fe >= (1 << 24) ? 32767 : fe >> 9;
     }
-    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], ic1 = v->s[0], ic2 = v->s[1];
-    int32_t mo = clamp(p[P_LN1], 0, 127), cs = v->s[5];
+    int32_t drive = 32768 + smq(t, SK_DRV) * 2, drv = smq(t, SK_DRV), ic1 = v->s[0], ic2 = v->s[1];
+    int32_t mo = flt_mo8(smq(t, SK_LN1)), cs = v->s[5], res = smq(t, SK_RES);
     mono_flt_t flt;
     uint32_t pa = v->ph[0], pb = v->ph[1], pc = v->ph[2], pd = (uint32_t)v->s[7];
     int32_t fb1 = (int16_t)(v->s[6] & 0xFFFF), fb2 = v->s[6] >> 16;
@@ -648,9 +656,9 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
         kd += kds;
         if (!(i & 7u)) {                                /* (CUT's glide) */
             mono_glide(&cs, ct);
-            mono_fcoef(&flt, cs - 1 + cut, p[P_FLT_RES]);
+            mono_fcoef(&flt, cs - 1 + cut, res);
         }
-        d = sine_i(pd + digital_mod((fb1 + fb2) >> 1, fb));
+        d = sine_i(pd + (uint32_t)((fb1 + fb2) >> 1) * fbk);   /* (digital_mod, FB at Q8) */
         fb2 = fb1;
         fb1 = d;
         switch (alg) {

@@ -281,11 +281,13 @@ static int32_t sw_opk(int32_t x)                         /* a one-pole's k */
 /* each block: the knobs (they may be locks or LFOs' just now) -> what the tick uses */
 static void sw_block(void)
 {
-    int32_t clock = clamp(song.g[G_RSIZE], 0, 127), fd = clamp(song.g[G_RDAMP], 0, 127);
-    int32_t filt = clamp(song.g[G_RTYPE], -64, 63), s = SW_SMEAR[clamp(song.g[G_DMIX], 0, 127)];
-    int32_t octT = clock < 90 ? -163840 * (90 - clock) / 90 : 0, t = filt >= 0 ? filt * 520 : filt * 512, d;
-    int32_t r, up, dn, lc, f, f3, y, x, i, fr, smn, gT;
-    sw.pt = SW_PT[clock > 90 ? clock - 90 : 0];
+    /* (smooth.c: the knobs at Q8, gliding as they are turned; the tables read in between) */
+    int32_t clock = clamp(smg(SKG_RCLK), 0, 127 << 8), fd8 = clamp(smg(SKG_RFBK), 0, 127 << 8), fd = fd8 >> 8;
+    int32_t filt = clamp(smg(SKG_RFLT), -64 * 256, 63 * 256), s = SM_TAB(SW_SMEAR, smg(SKG_SMEAR));
+    int32_t octT = clock < 90 * 256 ? -640 * (90 * 256 - clock) / 90 : 0, t = filt >= 0 ? (filt * 520) >> 8 : filt * 2, d;
+    int32_t r, up, dn, lc, f, f3, y, x, i, fr, smn, gT, lnf = SM_TAB(SW_LNF, fd8);
+    i = clock > 90 * 256 ? clock - 90 * 256 : 0;
+    sw.pt = SW_PT[i >> 8] + ((i >> 8) < 37 ? (int32_t)(((int64_t)(SW_PT[(i >> 8) + 1] - SW_PT[i >> 8]) * (i & 255)) >> 8) : 0);
     sw.smt = s << 12;
     sw.wt = (s >= 4096 ? 32768 : s * 8) << 12;
     if (!sw.ready) {
@@ -336,11 +338,11 @@ static void sw_block(void)
     /* a short loop makes more trips a second: less per trip, the same per second */
     r = (sw.pq >> 1) / 700;                              /* the spacing's part, Q15 */
     r = r > 32768 ? 32768 : r < 1 ? 1 : r;
-    sw.fbk = fd >= 127 ? 32768 : fd == 0 ? 0 : sw_exp(swq15(SW_LNF[fd], r));
+    sw.fbk = fd >= 127 ? 32768 : fd8 == 0 ? 0 : sw_exp(swq15(lnf, r));
     if (sw.fbk > 32768)
         sw.fbk = 32768;
     sw.near = sw.fbk >= 32768;
-    y = SW_LNF[fd] < 68802 ? SW_LNF[fd] : 68802;         /* the taps fall in step with the repeats, so the fade has no steps */
+    y = lnf < 68802 ? lnf : 68802;         /* the taps fall in step with the repeats, so the fade has no steps */
     for (x = 0; x < 3; x++)
         sw.a[x] = sw_exp((y * (x + 1)) >> 2);
     if (r > 32735)
@@ -351,7 +353,7 @@ static void sw_block(void)
         sw.ins = 32768 - swq15(32768 - q, 32768 - r);
     }
     /* the loop's tone: more low cut and mid cut as it smears, less near the top of FDBK. The side FILT keeps is opened too */
-    f = fd * 258;
+    f = (fd8 * 258) >> 8;
     f3 = swq15(swq15(f, f), f);
     y = (80 << 8) + swq15(120 << 8, s);
     y = swq15(y, 32768 - (f3 >> 1));

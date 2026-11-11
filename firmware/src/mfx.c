@@ -22,12 +22,12 @@ static struct {
 static uint16_t mfx_g[64];                               /* PF_SVF's g (Q14) per cutoff index, made at the first use */
 static const uint16_t MFX_T2[13] = {32768, 30929, 29193, 27554, 26008, 24548, 23170, 21870, 20643, 19484, 18390, 17358, 16384};
 
-/* a delay of the comb for TUNE t (0..127): 0.75 semitone a step up from 32.7 Hz, in 1/256 samples */
+/* a delay of the comb for TUNE t (0..127, Q8: smooth.c): 0.75 semitone a step up from 32.7 Hz, in 1/256 samples */
 static inline __attribute__((always_inline)) int32_t mfx_delay(int32_t t)
 {
-    int32_t s = t * 12, semi = s >> 4, fr = s & 15, o = semi / 12, i = semi - o * 12;
+    int32_t s = clamp(t, 0, 127 << 8) * 12, semi = s >> 12, fr = s & 4095, o = semi / 12, i = semi - o * 12;
     int32_t a = MFX_T2[i], b = MFX_T2[i + 1];
-    int32_t d = (int32_t)(((int64_t)(1349 * 256) * (a + (((b - a) * fr) >> 4))) >> 15) >> o;
+    int32_t d = (int32_t)(((int64_t)(1349 * 256) * (a + (((b - a) * fr) >> 12))) >> 15) >> o;
     return d < 4 * 256 ? 4 * 256 : d;
 }
 
@@ -44,8 +44,8 @@ static inline __attribute__((always_inline)) int32_t mfx_soft(int32_t y)
 
 static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t *br, uint32_t n)   /* (n <= MFX_CHUNK: the filter's coefficients once) */
 {
-    int32_t dj = song.g[G_MIDI], mix = song.g[G_SYNC];
-    int32_t djt = (dj > 1 || dj < -1) ? 32768 : 0, ct = mix * 258;   /* (the comb: its wet share, gliding: mfx.cm) */
+    int32_t dj8 = smg(SKG_DJ), dj = dj8 >= 0 ? (dj8 + 128) >> 8 : -((-dj8 + 128) >> 8), mix8 = smg(SKG_CMIX);   /* (smooth.c: Q8) */
+    int32_t djt = (dj > 1 || dj < -1) ? 32768 : 0, ct = mix8 > 0 ? (mix8 * 258) >> 8 : 0;   /* (the comb: its wet share, gliding: mfx.cm) */
     int16_t c[3];
     int32_t k = 16384, td, ds = 0, gain, fbk, damp;
     uint32_t i;
@@ -60,9 +60,9 @@ static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t
     if (mfx.hp != (dj > 0) && dj != 0 && mfx.dj_a)
         djt = 0;                                         /* across the middle: out, then the other way */
     {
-        int32_t a = dj < 0 ? -dj : dj, tgt, fr, g, den, a1, a2, a3;
-        a = a > 64 ? 64 : a;
-        tgt = mfx.hp ? (4 << 8) + ((a * (50 - 4) * 256) >> 6) : (63 << 8) - ((a * (63 - 12) * 256) >> 6);
+        int32_t a = dj8 < 0 ? -dj8 : dj8, tgt, fr, g, den, a1, a2, a3;
+        a = a > 64 * 256 ? 64 * 256 : a;                 /* (Q8) */
+        tgt = mfx.hp ? (4 << 8) + ((a * (50 - 4)) >> 6) : (63 << 8) - ((a * (63 - 12)) >> 6);
         if (!mfx.dj_a)
             mfx.idx = mfx.hp ? 4 << 8 : 63 << 8;
         if (!djt)
@@ -82,10 +82,10 @@ static inline __attribute__((always_inline)) void mfx_chunk(int32_t *bl, int32_t
         a3 = (g * a2) >> 14;
         c[0] = (int16_t)a1; c[1] = (int16_t)a2; c[2] = (int16_t)a3;
     }
-    td = mfx_delay(song.g[G_CRATE]);
-    fbk = song.g[G_CDEPTH] * 251;                        /* 0 .. 0.97 (Q15) */
+    td = mfx_delay(smg(SKG_CTUNE));
+    fbk = (clamp(smg(SKG_CFDBK), 0, 127 << 8) * 251) >> 8;   /* 0 .. 0.97 (Q15) */
     gain = 32768 - ((fbk * 22938) >> 15);                /* the wet's level: less as the ring grows */
-    damp = 32768 - song.g[G_INFO] * 248;                 /* the loop's low-pass: 32768 open */
+    damp = 32768 - ((clamp(smg(SKG_CDAMP), 0, 127 << 8) * 248) >> 8);   /* the loop's low-pass: 32768 open */
     (void)ds;
     for (i = 0; i < n; i++) {
         int32_t l = bl[i], r = br[i];

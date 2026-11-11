@@ -492,7 +492,7 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     if (h->scr && !h->done)
         smp_scrub_block(h, s, p, clamp(p[P_DIST], 0, 127), n, r);
     /* DRIVE here, the filter and its envelope after the block (flt_run) */
-    int32_t drive = 32768 + p[P_FLT_DRV] * 512, drv = p[P_FLT_DRV], d_[CTL];
+    int32_t drive = 32768 + smq(t, SK_DRV) * 2, drv = smq(t, SK_DRV), d_[CTL];   /* (smooth.c: Q8) */
     for (i = 0; i < n; i++) {
         int32_t y = 0;
         if (h->done) {

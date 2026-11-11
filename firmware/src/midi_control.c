@@ -225,6 +225,7 @@ static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
     int32_t v = d->min + ((int32_t)value * (d->max - d->min) + 63) / 127;
     if (d->max <= d->min || t->p[id] == v)
         return;
+    sm_turn(&t->p[id]);                                 /* (smooth.c: at the CCs' pace) */
     t->p[id] = (int16_t)v;
     (void)motion_capture(t, id, (int16_t)v);
 }

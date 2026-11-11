@@ -186,7 +186,7 @@ static const uint8_t DIV_DOT[3] = {2, 3, 1};           /* 3 quarters >> this */
 static const uint32_t EXP2_Q15[17] = {32768, 34219, 35734, 37316, 38968, 40693, 42495, 44376, 46341, 48393, 50535, 52773, 55109, 57549, 60097, 62757, 65536};
 static int32_t delay_q8(void)
 {
-    uint32_t e = (uint32_t)song.g[G_DTIME] * 3189u, oct = e >> 16, fr = (e >> 12) & 15u, sub = e & 4095u;
+    uint32_t e = ((uint32_t)clamp(smg(SKG_DTIME), 0, 127 << 8) * 3189u) >> 8, oct = e >> 16, fr = (e >> 12) & 15u, sub = e & 4095u;   /* (Q8: smooth.c) */
     uint32_t m = EXP2_Q15[fr] + (((uint32_t)EXP2_Q15[fr + 1u] - EXP2_Q15[fr]) * sub >> 12);
     uint32_t s = ((880u << oct) * m) >> 15;
     return (int32_t)(s >= DLY_LEN - 2u ? DLY_LEN - 2u : s) << 8;
@@ -256,12 +256,12 @@ static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
                      uint32_t n)
 {
     uint32_t i, dl = delay_samples();
-    int32_t fb = song.g[G_DFDBK] * 260, col = 2000 + song.g[G_DCOLOR] * 240, hpk = 700;
+    int32_t fb = (clamp(smg(SKG_DFDBK), 0, 127 << 8) * 260) >> 8, col, hpk;   /* (smooth.c: Q8) */
     int32_t dtarget = delay_q8();
     {   /* TONE: 64 the dub echo, below it the repeats go darker (a low-pass), above it thinner (a high-pass) */
-        int32_t tn = song.g[G_DCOLOR] - 64;
-        col = tn < 0 ? 14000 + tn * 180 : 14000 + tn * 127;
-        hpk = tn > 0 ? 700 + tn * 130 : 700;
+        int32_t tn = clamp(smg(SKG_DTONE), 0, 127 << 8) - (64 << 8);
+        col = tn < 0 ? 14000 - ((-tn * 180) >> 8) : 14000 + ((tn * 127) >> 8);
+        hpk = tn > 0 ? 700 + ((tn * 130) >> 8) : 700;
     }
 #define SIMPLE_DT(dl) (fx.dly_cur)
     int32_t dmix = 90 * 258;                            /* (the delay's level; G_DMIX is the reverb's SMEAR now) */
@@ -355,12 +355,12 @@ static AUDIO_RAM void mix_spread(track_t *t, int32_t *b, uint32_t n SM_DECL)
 {
     int32_t *d = SPREAD_BUF(t);
     uint32_t i;
-    int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN], s = (t->p[P_SPRD] + 1) >> 1;
-    int32_t pa = clamp(pan - s, -64, 63), pb = clamp(pan + s, -64, 63);
-    int32_t gla = 4096 - (pa > 0 ? pa * 64 : 0), gra = 4096 + (pa < 0 ? pa * 64 : 0);
-    int32_t glb = 4096 - (pb > 0 ? pb * 64 : 0), grb = 4096 + (pb < 0 ? pb * 64 : 0);
+    int32_t lvl = SM_TAB(LEVEL_Q12, smq(t, SK_LEVEL)), pan = smq(t, SK_PAN), s = ((t->p[P_SPRD] + 1) >> 1) * 256;   /* (smooth.c: Q8) */
+    int32_t pa = clamp(pan - s, -64 * 256, 63 * 256), pb = clamp(pan + s, -64 * 256, 63 * 256);
+    int32_t gla = 4096 - (pa > 0 ? pa >> 2 : 0), gra = 4096 + (pa < 0 ? -(-pa >> 2) : 0);
+    int32_t glb = 4096 - (pb > 0 ? pb >> 2 : 0), grb = 4096 + (pb < 0 ? -(-pb >> 2) : 0);
     int32_t glm = (gla + glb) >> 1, grm = (gra + grb) >> 1, gld = (gla - glb) >> 1, grd = (gra - grb) >> 1;
-    int32_t dl = t->p[P_DLY] * 258, r = t->p[P_REV] * 258, pk = t->peak;
+    int32_t dl = (smq(t, SK_DLY) * 258) >> 8, r = (smq(t, SK_REV) * 258) >> 8, pk = t->peak;
     int32_t xmax = dl;
     xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);
     for (i = 0; i < n; i++)
@@ -395,6 +395,15 @@ static const uint16_t ENG_VCOST[NENGINES] = {181, 181, 181, 181, 181};
  * glide the steps make a buzz at the block rate (crunchy overtones on LFO > VOL, PAN, DLY, REV); while they move, the
  * block glides (mix_glide), still the plain loop below */
 static int32_t mix_was[NTRK][5];
+static AUDIO_RAM void mix_gains(const track_t *t, int32_t *g)   /* LEVEL, pan L R, sends, as the sound takes them (smooth.c) */
+{
+    int32_t pa = smq(t, SK_PAN);
+    g[0] = SM_TAB(LEVEL_Q12, smq(t, SK_LEVEL));
+    g[1] = 4096 - (pa > 0 ? pa >> 2 : 0);               /* (pa Q8: x 64 / 256) */
+    g[2] = 4096 + (pa < 0 ? -(-pa >> 2) : 0);
+    g[3] = (smq(t, SK_DLY) * 258) >> 8;
+    g[4] = (smq(t, SK_REV) * 258) >> 8;
+}
 static AUDIO_RAM void mix_glide(track_t *t, const int32_t *b, uint32_t n, const int32_t *to SM_DECL)
 {
     int32_t *w = mix_was[(uint32_t)(t - trk) % NTRK], c[5], st[5], pk = t->peak, sm0, xm;
@@ -454,6 +463,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     uint32_t nr;
 #endif
     mod_begin(t);                                       /* the matrix's per-block values into t->p (mod.c) */
+    RAMCALL(sm_track)(t, n);                            /* the knobs as the sound takes them (smooth.c) */
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
 #if FELUCCA_CPU2
     nr = track_render(t, b, n);
@@ -464,12 +474,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
 #endif
         ;
     else {                                              /* no voice sounding: nothing to mix */
-        int32_t lv = LEVEL_Q12[t->p[P_LEVEL] & 127], pa = t->p[P_PAN], *w = mix_was[(uint32_t)(t - trk) % NTRK];
-        w[0] = lv;                                      /* (the next hit starts on them, no glide in) */
-        w[1] = 4096 - (pa > 0 ? pa * 64 : 0);
-        w[2] = 4096 + (pa < 0 ? pa * 64 : 0);
-        w[3] = t->p[P_DLY] * 258;
-        w[4] = t->p[P_REV] * 258;
+        RAMCALL(mix_gains)(t, mix_was[(uint32_t)(t - trk) % NTRK]);   /* (the next hit starts on them, no glide in) */
         if (MOD(t).on)
             mod_end(t);
         return;
@@ -480,9 +485,9 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     }
     if (!T_SPREAD(t)) {                                /* (the mix's values read after the calls: none is held over
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
-        int32_t lvl = LEVEL_Q12[t->p[P_LEVEL] & 127], pan = t->p[P_PAN];
-        int32_t gl = 4096 - (pan > 0 ? pan * 64 : 0), gr = 4096 + (pan < 0 ? pan * 64 : 0);
-        int32_t d = t->p[P_DLY] * 258, r = t->p[P_REV] * 258;
+        int32_t g5[5];
+        RAMCALL(mix_gains)(t, g5);
+        int32_t lvl = g5[0], gl = g5[1], gr = g5[2], d = g5[3], r = g5[4];
         int32_t xmax = d;
         const int32_t *was = mix_was[(uint32_t)(t - trk) % NTRK];
         xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);   /* sends: loud chords at a high LEVEL */
@@ -620,9 +625,10 @@ static AUDIO_RAM void mix_out(int32_t *out, uint32_t n)
 }
 static void amp_block(uint32_t n)                       /* SIMPLE: AMP (G_AMP, as modulated), the whole mix; squared */
 {
-    int32_t v = song.g[G_AMP], to = v >= 127 ? 32767 : (v * v * 32767) / (127 * 127), p = song.g[G_PAN];
-    gain_ramp(mix_l, n, &amp_cur, p > 0 ? to * (64 - p) / 64 : to);   /* PAN: the other side quieter (a balance) */
-    gain_ramp(mix_r, n, &amp_cr, p < 0 ? to * (64 + p) / 64 : to);
+    int32_t v = clamp(smg(SKG_AMP), 0, 127 << 8), p = clamp(smg(SKG_PAN), -64 * 256, 64 * 256);   /* (smooth.c: Q8) */
+    int32_t to = v >= 127 << 8 ? 32767 : (int32_t)(((int64_t)v * v * 32767) / (127 * 127 * 65536));
+    gain_ramp(mix_l, n, &amp_cur, p > 0 ? to * (64 * 256 - p) / (64 * 256) : to);   /* PAN: the other side quieter (a balance) */
+    gain_ramp(mix_r, n, &amp_cr, p < 0 ? to * (64 * 256 + p) / (64 * 256) : to);
 }
 
 #define HEARD_Q15 8                             /* ~-72 dB: below it nothing an erase cuts is heard */

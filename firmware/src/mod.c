@@ -89,6 +89,7 @@ typedef struct {                 /* a part's, while mix_part renders it (one per
     int8_t vamt[NMSLOT];
     uint8_t kid[MOD_NK];         /* per-block: the parameter, its stored value */
     int16_t keep[MOD_NK];
+    int32_t off8[MOD_NK];        /* .. the modulation's offset, Q8 (smooth.c: the sound takes it unrounded) */
 } modw_t;
 #if FELUCCA_CPU2
 static modw_t mod_w[NTRK];
@@ -187,7 +188,7 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
  * the tracks have played, mod_g_begin: so a block late). PITCH is in semitones (voice.c), the rest: 64 = the whole range */
 #define NALL (G_A_REV - G_A_PIT + 1u)
 static uint8_t fxl_sel;                                 /* the FX track is selected (ui.c) */
-static int16_t all_now[NALL];
+static int32_t all_now[NALL];   /* (Q8 but PITCH: smooth.c's values, as they glide) */
 static uint8_t all_any, all_out;                        /* an offset is on; the tracks left out */
 #define ALL_IN(t) (all_any && !((all_out >> ((uint32_t)((t) - trk) % NTRK)) & 1u))
 /* the knobs that differ by machine (MACHINES' order, as params.c OSC_KNOB): TYPE, FM (two on FM SYN), DRIVE, CRUSH */
@@ -229,7 +230,7 @@ static void all_add(const track_t *t, modw_t *mw, int32_t *off, uint32_t id, int
         off[j] = 0;
         mw->nk++;
     }
-    off[j] += a * (pd->max - pd->min) / 64;
+    off[j] += a * (pd->max - pd->min) / 64;                /* (a: Q8, so off is) */
 }
 static void all_block(const track_t *t, modw_t *mw, int32_t *off)
 {
@@ -304,7 +305,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
                 off[j] = 0;
                 mw->nk++;
             }
-            off[j] += (((x * a) >> 6) * (pd->max - pd->min)) >> 15;
+            off[j] += (((x * a) >> 6) * (pd->max - pd->min)) >> 7;   /* (Q8: smooth.c takes it whole) */
         }
     }
     if (ALL_IN(t))
@@ -312,7 +313,8 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
     for (j = 0; j < mw->nk; j++) {
         uint32_t id = mw->kid[j];
         const param_desc_t *pd = mod_pd(t, id);
-        t->p[id] = (int16_t)clamp(mw->keep[j] + off[j], pd->min, pd->max);
+        mw->off8[j] = clamp(mw->keep[j] * 256 + off[j], pd->min * 256, pd->max * 256) - mw->keep[j] * 256;   /* (in range) */
+        t->p[id] = (int16_t)clamp(mw->keep[j] + ((off[j] + 128) >> 8), pd->min, pd->max);
     }
     return 1;
 }
@@ -421,6 +423,54 @@ static int32_t fxlfo_val(uint32_t k, uint32_t n)        /* .. with POL and FADE:
     return fxlfo[k].fade < 32767 ? mulq15(v, fxlfo[k].fade) : v;
 }
 
+/* smooth.c, the globals' block (in mod_g_begin, off: mg_*'s offsets, Q8): each from its stored value (or the FX lane's
+ * lock on it) gliding, the LFOs' offsets on top. The reverb's FDBK stays short of HOLD unless it is there */
+static void sm_glob(const int32_t *off, uint32_t nb)
+{
+    uint32_t i, j;
+    for (i = 0; i < SKG_N; i++) {
+        uint32_t g = SM_GID[i];
+        int32_t base = song.g[g], o = 0;
+        for (j = 0; j < mg_n && mg_id[j] != g; j++)
+            ;
+        if (j < mg_n) {
+            base = mg_base[j];
+            o = off[j];
+        }
+        sm_step(&sm_gl[i], base, o, nb);
+        if (o) {
+            int32_t mx = g == G_RDAMP && base < GP[g].max ? GP[g].max - 1 : GP[g].max;
+            sm_gl[i].out = clamp(sm_gl[i].out, GP[g].min * 256, mx * 256);
+        }
+    }
+    sm_ready = 1;
+}
+
+/* smooth.c, track t's block (fx.c mix_part, after mod_begin: t->p holds the modulated values, MOD(t) the stored ones and
+ * the offsets) */
+static AUDIO_RAM void sm_track(track_t *t, uint32_t nb)
+{
+    const modw_t *mw = &MOD(t);
+    sm_s *s = sm_tr[(uint32_t)(t - trk) % NTRK];
+    int32_t off[SK_NT];
+    int16_t base[SK_NT];
+    uint32_t i;
+    for (i = 0; i < SK_NT; i++) {
+        base[i] = t->p[SM_TID[i]];
+        off[i] = 0;
+    }
+    if (mw->on)
+        for (i = 0; i < mw->nk; i++) {
+            uint32_t k = sm_tslot[mw->kid[i]];
+            if (k) {
+                base[k - 1u] = mw->keep[i];
+                off[k - 1u] = mw->off8[i];
+            }
+        }
+    for (i = 0; i < SK_NT; i++)
+        sm_step(&s[i], base[i], off[i], nb);           /* (off: kept in the knob's range by mod_begin) */
+}
+
 static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
 {
     int32_t off[MG_N];
@@ -449,7 +499,7 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
         }
         g = FXD_G[d];
         if ((j = mg_slot(g, off)) < MG_N)
-            off[j] += (((v * a) >> 6) * (GP[g].max - GP[g].min)) >> 15;
+            off[j] += (((v * a) >> 6) * (GP[g].max - GP[g].min)) >> 7;   /* (Q8) */
     }
     for (i = 0; i < NTRK; i++) {
         const track_t *t = &trk[i];
@@ -470,18 +520,21 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
             }
             g = MDX[d - MD_X0] & 0x7Fu;
             if ((j = mg_slot(g, off)) < MG_N)
-                off[j] += (((mod_tsrc(t, s, lfo) * a) >> 6) * (GP[g].max - GP[g].min)) >> 15;
+                off[j] += (((mod_tsrc(t, s, lfo) * a) >> 6) * (GP[g].max - GP[g].min)) >> 7;   /* (Q8) */
         }
     }
     for (j = 0; j < mg_n; j++) {
         uint32_t g = mg_id[j];
         int32_t mx = g == G_RDAMP && mg_base[j] < GP[g].max && off[j] ? GP[g].max - 1 : GP[g].max;
-        song.g[g] = (int16_t)clamp(mg_base[j] + off[j], GP[g].min, mx);
+        song.g[g] = (int16_t)clamp(mg_base[j] + ((off[j] + 128) >> 8), GP[g].min, mx);
     }
+    sm_glob(off, nb);                                   /* (smooth.c: the master's knobs as the sound takes them) */
     {                                                   /* ALL's, as they are now: the next block's tracks take them */
         uint32_t any = 0;
-        for (j = 0; j < NALL; j++) {
-            all_now[j] = song.g[G_A_PIT + j];
+        all_now[0] = song.g[G_A_PIT];                   /* (semitones) */
+        any = (uint32_t)all_now[0];
+        for (j = 1; j < NALL; j++) {
+            all_now[j] = smg(SKG_A1 + j - 1u);
             any |= (uint32_t)all_now[j];
         }
         all_any = any != 0u;

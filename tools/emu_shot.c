@@ -7,9 +7,13 @@
 static FILE *pref; static void bench_pre(int l,int r);
 #define BENCH_TAP(l, r) bench_pre(l, r)
 #include "felucca_web.c"
+#ifndef SMOOTH_ON
+static void sm_turn(const int16_t *v){ (void)v; }   /* (a build before smooth.c) */
+#endif
 static void bench_pre(int l,int r){ if(pref){ float v[2]={l/(32768.f*(1<<MIX_SH)),r/(32768.f*(1<<MIX_SH))}; fwrite(v,4,2,pref);} }   /* (the bus: Q15 << MIX_SH) */
 static FILE *recf;   /* rec:F .. the left channel of everything that runs after it, float32 */
-static void run(double ms){ uint32_t n=(uint32_t)(ms*44.1), k; for(k=0;k<n;k+=128){ web_render(128); if(recf) fwrite(out_l,4,128,recf);} }
+static FILE *glf; static int glt;   /* glog: FM SYN's CUT as its filter takes it (s[5]: the glide + 1, Q8), a value a 128 block */
+static void run(double ms){ uint32_t n=(uint32_t)(ms*44.1), k; for(k=0;k<n;k+=128){ web_render(128); if(recf) fwrite(out_l,4,128,recf); if(glf){ int32_t c=0; for(int i=0;i<NVOICE;i++) if(trk[glt].v[i].active){ c=trk[glt].v[i].s[5]; break; } fwrite(&c,4,1,glf);} } }
 static void tap(uint32_t b){ web_buttons(1u<<b); run(80); web_buttons(0); run(150); }
 static void dump(const char *fn){ FILE *f=fopen(fn,"wb"); fprintf(f,"P6 240 240 255\n"); for(int i=0;i<240*240;i++){ uint16_t c=web_fb[i]; c=(uint16_t)((c>>8)|(c<<8)); fputc((c>>11)<<3,f); fputc(((c>>5)&63)<<2,f); fputc((c&31)<<3,f);} fclose(f);}
 int main(int argc,char**argv){
@@ -39,8 +43,12 @@ int main(int argc,char**argv){
     else if(!strncmp(s,"keyd:",5)) { web_keys(1u<<atoi(s+5)); run(100);} 
     else if(!strcmp(s,"keyu")) { web_keys(0); run(100);} 
     else if(!strncmp(s,"wavx:",5)) { char fn[256]; int r,k; sscanf(s+5,"%255[^,],%d,%d",fn,&r,&k); FILE *f=fopen(fn,"wb"); for(int b=0;b<689;b++){ if(b%10==0 && k){ web_enc(r,k<0?-1:1); k+=k<0?1:-1; } run(0); web_render(128); fwrite(out_l,4,128,f);} fclose(f);}   /* 2 s, the encoder turned a step every 10 blocks */
+    else if(!strncmp(s,"kturn:",6)) { char fn[256]; int t,id,st,ms,i; sscanf(s+6,"%255[^,],%d,%d,%d,%d",fn,&t,&id,&st,&ms); recf=fopen(fn,"wb"); run(300); for(i=0;i<(st<0?-st:st);i++){ int16_t *vp=t==255?&song.g[id]:&trk[t].p[id]; sm_turn(vp); *vp=(int16_t)(*vp+(st<0?-1:1)); run(ms);} run(300); fclose(recf); recf=0; }   /* a hand turning value id (t 255: a global) by st, a step every ms, recorded (left, float32) */
     else if(!strncmp(s,"wav:",4)) { FILE *f=fopen(s+4,"wb"); for(int b=0;b<689;b++){ web_render(128); fwrite(out_l,4,128,f);} fclose(f);} 
     else if(!strncmp(s,"bench:",6)) { struct timespec a0,a1; double ms=atof(s+6); clock_gettime(CLOCK_MONOTONIC,&a0); run(ms); clock_gettime(CLOCK_MONOTONIC,&a1); double us=(a1.tv_sec-a0.tv_sec)*1e6+(a1.tv_nsec-a0.tv_nsec)/1e3; int busy=0; for(int p=0;p<NPART;p++) for(int i=0;i<NVOICE;i++) busy+=trk[p].v[i].active; printf("host %.1f%% of real time, kills=%u voices=%d\n", us/(ms*10.0), voice_kills, busy); }
+    else if(!strcmp(s,"act?")) { printf("sel=%u", song.sel); for(int p=0;p<NPART;p++){ int n=0; for(int i=0;i<NVOICE;i++) n+=trk[p].v[i].active; printf(" T%d:%d(%s)",p+1,n,MACHINES[trk_mach(&trk[p])].pill);} printf("\n"); }
+    else if(!strncmp(s,"glog:",5)) { char fn[256]; sscanf(s+5,"%255[^,],%d",fn,&glt); glf=fopen(fn,"wb"); }
+    else if(!strcmp(s,"glogstop")) { fclose(glf); glf=0; }
     else if(!strcmp(s,"oct?")) printf("sel=%u oct=%d sgrid=%u\n", song.sel, song.octave, ui.sgrid);
     else if(!strcmp(s,"state?")) printf("sgrid=%u page=%u ly=%u lyt0=%u tm=%u hint=%u msg=%u grid=%u\n", ui.sgrid, ui.page, ui.ly, ui.ly_t0 & 15u, tm_dn, gb_hint, ui.msg_t, song.grid);
     else if(!strncmp(s,"tapms:",6)) { int b,d; sscanf(s+6,"%d,%d",&b,&d); web_buttons(1u<<b); run(d); web_buttons(0); run(120);} 

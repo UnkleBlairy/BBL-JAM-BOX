@@ -122,6 +122,7 @@ static void smk_faders(void)
                     continue;
                 caught |= (uint8_t)(1u << i);
             }
+            sm_turn(&t->p[P_LEVEL]);                     /* (smooth.c) */
             t->p[P_LEVEL] = (int16_t)v;
             motion_capture(t, P_LEVEL, (int16_t)v);
             continue;
@@ -214,6 +215,7 @@ static void fm1_fault(const fm1_crash_t *c)
 static void felucca_init(void)
 {
     uint32_t i;
+    sm_init();                                /* (smooth.c) */
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
     undo_depth++;                             /* (no undo copy of the power-on loads) */

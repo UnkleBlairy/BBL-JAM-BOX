@@ -619,8 +619,7 @@ static __attribute__((noinline)) void esync_coef(track_t *t)   /* (not inlined: 
 /* one control tick (CTL samples) of the amplitude envelope; returns Q15 */
 static int32_t env_tick(track_t *t, voice_t *v)
 {
-    const int16_t *p = t->p;
-    int32_t sus = (int32_t)p[P_SUS] << 17;              /* Q24 */
+    int32_t sus = smq(t, SK_SUS) << 9;                  /* Q24 (smooth.c: Q8) */
     int ad = trk_machine(t)->drum == 1;                 /* a drum machine: attack and decay only, it rings out */
     if (ad) {
         sus = 0;

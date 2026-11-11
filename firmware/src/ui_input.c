@@ -427,6 +427,7 @@ static int mom_turn(uint32_t k, int32_t s)
         if (i == 0u && !FELUCCA_SIMPLE)                 /* (SIMPLE: the TEMP CHANGE banner, ui_gb.c) */
             ui_message("MOMENTARY  [OCT+] KEEP");
     }
+    sm_turn(vp);                                        /* (smooth.c) */
     *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
     return 1;
 }
@@ -989,6 +990,7 @@ static void tracks_edit(uint32_t slot, int32_t steps)
     t = &trk[tk];
     vp = &t->p[id];
     d = &TP[id];
+    sm_turn(vp);                                        /* (smooth.c) */
     *vp = (int16_t)clamp(*vp + accel(EN_K1 + slot, steps, d->max - d->min), d->min, d->max);
     motion_capture(t, (uint32_t)(vp - t->p), *vp);
     return;
@@ -1962,8 +1964,10 @@ static int kit_turn(uint32_t k, int32_t s, uint32_t held)
             kk->v[kk->n++] = kit_cur[tk] == p + 1u ? *motion_vp(t, id) : motion_base_value(t, id);
         }
         kk->v[i] = (int16_t)param_turn(d, kk->v[i], s);
-        if (kit_cur[tk] == p + 1u)
-            kit_apply(t, p);                            /* (sounding: the new value now) */
+        if (kit_cur[tk] == p + 1u) {
+            sm_turn(motion_vp(t, id));                  /* (smooth.c: heard at the turn's pace) */
+            kit_apply(t, p);
+        }                            /* (sounding: the new value now) */
     }
     return 1;
 }
@@ -2273,6 +2277,7 @@ static void edit_param(uint32_t slot, int32_t steps)
             static const uint8_t GK[3] = {G_MIDI, G_SYNC, G_CRATE};
             int16_t *gp = &song.g[GK[slot - 1u]], was = *gp;
             const param_desc_t *gd = &GP[GK[slot - 1u]];
+            sm_turn(gp);                                /* (smooth.c) */
             *gp = (int16_t)param_turn(gd, *gp, accel(EN_K1 + slot, steps, gd->max - gd->min));
             pm_record(TSEL, gp, was);
             g_capture(gp);
@@ -2296,6 +2301,7 @@ static void edit_param(uint32_t slot, int32_t steps)
         v = smp_len_fit(TSEL);                          /* (.. and never wound up past it) */
     {
         int16_t was = *vp;
+        sm_turn(vp);                                    /* (smooth.c: the sound follows at the turn's pace) */
         *vp = (int16_t)v;
         pm_record(TSEL, vp, was);
     }
@@ -2941,6 +2947,7 @@ static void ui_input(void)
         ui.force = 1;
     } else if (s) {                                     /* ALGORITHM: the selected track's volume, on every page */
         int16_t was = TSEL->p[P_LEVEL];
+        sm_turn(&TSEL->p[P_LEVEL]);                     /* (smooth.c) */
         TSEL->p[P_LEVEL] = (int16_t)param_turn(&TP[P_LEVEL], was, accel(EN_ALGO, s, TP[P_LEVEL].max - TP[P_LEVEL].min));
         pm_record(TSEL, &TSEL->p[P_LEVEL], was);       /* (a macro holds it too) */
         motion_capture(TSEL, P_LEVEL, TSEL->p[P_LEVEL]);

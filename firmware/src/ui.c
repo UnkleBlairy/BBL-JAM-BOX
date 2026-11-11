@@ -752,8 +752,10 @@ static int32_t pm_mv(int m, uint32_t b)
 static void pm_put(uint32_t b, int32_t v)
 {
     int16_t *vp = pm_ptr(pm_h.btrk[b], pm_h.bid[b]);
-    if (*vp != v)
+    if (*vp != v) {
+        sm_turn(vp);                                     /* (smooth.c: at the fade's pace) */
         *vp = (int16_t)v;
+    }
 }
 static int pm_badd(uint32_t tr, uint32_t id, int16_t was)
 {
@@ -803,9 +805,14 @@ static void pm_rl_step(void)
     uint32_t i, el = fm1_ms - pm_rl.t0;
     if (!pm_rl.n)
         return;
-    for (i = 0; i < pm_rl.n; i++)
-        *pm_ptr(pm_rl.trk[i], pm_rl.id[i]) = (int16_t)(el >= pm_rl.dur ? pm_rl.to[i]
+    for (i = 0; i < pm_rl.n; i++) {
+        int16_t *vp = pm_ptr(pm_rl.trk[i], pm_rl.id[i]), v = (int16_t)(el >= pm_rl.dur ? pm_rl.to[i]
             : pm_rl.from[i] + (int32_t)(((int32_t)pm_rl.to[i] - pm_rl.from[i]) * (int32_t)(el * 1024u / pm_rl.dur) >> 10));
+        if (*vp != v) {
+            sm_turn(vp);                                 /* (smooth.c: the glide back, smooth) */
+            *vp = v;
+        }
+    }
     if (el >= pm_rl.dur)
         pm_rl.n = 0;
 }
@@ -1188,8 +1195,10 @@ static void xf_poll(void)
                 v = clamp(v, d->min, d->max);
         }
 #endif
-        if (*vp != v)
+        if (*vp != v) {
+            sm_turn(vp);                                 /* (smooth.c: at the fader's pace) */
             *vp = (int16_t)v;
+        }
     }
 }
 /* the globals a macro can hold: the tempo and swing, the delay and the reverb, the master DJ filter and comb, AMP and the
