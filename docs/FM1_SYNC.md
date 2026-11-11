@@ -7,3 +7,6 @@ shared = engine/mix code both builds use (comes with the merge); port = needs it
 |------|-----|------|
 | 2026-11-11 | tools/snd: rec_dev.py (record the device over USB audio + MIDI), analyze.py (level, bands) | works on both |
 | 2026-11-11 | FM BD starting sound: TUNE 0 -> -27 (~49 Hz, was 66 Hz), DEC 100 -> 110 (eng_digital.c preset) | shared |
+| 2026-11-12 | Output stage (fx.c master_out): -6 dB trim (OUT_TRIM), 1.45 ms look-ahead limiter at -2.5 dBFS (LIM_*), straight up to there then a short tanh knee. Was: tanh over the whole range + a few-sample limiter (distortion 12 dB under six hits, 30 dB under one kick). Everything is ~6 dB quieter at the same MASTER. | shared |
+| 2026-11-12 | Finding, not fixed: FM PERC's starting sound carries a slow DC offset (wasted headroom; the DC blocker removes it) | shared |
+| 2026-11-12 | tools/snd/bench.py + emu_shot bwav:/master:/non:/noff: (the mix before and after the output stage; fx.c BENCH_TAP, emulator only) | tools |

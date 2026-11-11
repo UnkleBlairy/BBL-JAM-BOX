@@ -3,6 +3,9 @@
  *   build/emu_shot tap:0 hold:9 enc:4,1 rel a.ppm   (tap:/hold: button number (panel.c B_*), rel, key:n, enc:role,steps,
  *   keyd:n (held) keyu, wav:F (2 s of the left channel, float32), playing? (prints), state?, tapms:button,ms, ms:n, any other word = save the screen there as PPM) */
 #include <time.h>
+#include <stdio.h>
+static FILE *pref; static void bench_pre(int l,int r){ if(pref){ float v[2]={l/32768.f,r/32768.f}; fwrite(v,4,2,pref);} }
+#define BENCH_TAP(l, r) bench_pre(l, r)
 #include "felucca_web.c"
 static FILE *recf;   /* rec:F .. the left channel of everything that runs after it, float32 */
 static void run(double ms){ uint32_t n=(uint32_t)(ms*44.1), k; for(k=0;k<n;k+=128){ web_render(128); if(recf) fwrite(out_l,4,128,recf);} }
@@ -14,6 +17,10 @@ int main(int argc,char**argv){
   web_boot(); run(4000);
   for(int a=1;a<argc;a++){ char *s=argv[a];
     if(!strncmp(s,"rec:",4)) recf=fopen(s+4,"wb");
+    else if(!strncmp(s,"bwav:",5)) { char fn[256],fp[260]; double ms; sscanf(s+5,"%255[^,],%lf",fn,&ms); snprintf(fp,sizeof fp,"%s.pre",fn); FILE *f=fopen(fn,"wb"); pref=fopen(fp,"wb"); for(int b=0;b<(int)(ms*44.1/128);b++){ web_render(128); for(int k=0;k<128;k++){ fwrite(&out_l[k],4,1,f); fwrite(&out_r[k],4,1,f);} } fclose(f); fclose(pref); pref=0; }   /* bench: ms of stereo float32 after the output stage, and F.pre: the mix before it (Q15 as float) */
+    else if(!strncmp(s,"master:",7)) web_master((uint32_t)atoi(s+7));   /* MASTER pot 0..1023 */
+    else if(!strncmp(s,"non:",4)) { int c,n,v; sscanf(s+4,"%d,%d,%d",&c,&n,&v); web_midi(0x90|(c&15),n,v); }   /* note on, channel 0..15 (no time passes) */
+    else if(!strncmp(s,"noff:",5)) { int c,n; sscanf(s+5,"%d,%d",&c,&n); web_midi(0x80|(c&15),n,0); }
     else if(!strncmp(s,"recstop",7)){ fclose(recf); recf=0; }
     else if(!strncmp(s,"smploop:",8)) { int n,rate,hits; sscanf(s+8,"%d,%d,%d",&n,&rate,&hits); for(int i=0;i<n;i++){ int per=n/hits, ph=i%per; double v=30000*exp(-ph*40.0/rate)*sin(6.283185307*(ph*300.0/rate)); int b=0,bd=1<<30; for(int k=0;k<256;k++){int e=abs(SMP_ULAW[k]-(int)v); if(e<bd){bd=e;b=k;}} ((uint8_t*)nor)[SMP_DATA+i]=(uint8_t)b; } smp_tab[0].off=SMP_DATA; smp_tab[0].len=n; smp_tab[0].rate=rate; smp_n=1; }   /* slot 0: a drum loop, n samples at rate, hits decaying hits */
     else if(!strncmp(s,"smptest:",8)) { int n; sscanf(s+8,"%d",&n); for(int i=0;i<n;i++){ double f=i<n/2?500:2000, v=32000*sin(6.283185307*f*i/22050.0); int b=0,bd=1<<30; for(int k=0;k<256;k++){int e=abs(SMP_ULAW[k]-(int)v); if(e<bd){bd=e;b=k;}} ((uint8_t*)nor)[SMP_DATA+i]=(uint8_t)b; } smp_tab[0].off=SMP_DATA; smp_tab[0].len=n; smp_tab[0].rate=22050; smp_n=1; }   /* slot 0: half 500 Hz, half 2 kHz at 22 kHz (not uploaded: no table) */

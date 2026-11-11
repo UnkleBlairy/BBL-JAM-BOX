@@ -18,11 +18,27 @@ static struct {
 #define rev_side (hl.sd)
 
 
-/* master: peak limiter in front of the soft clipper. Fast attack (~0.1 ms),
- * ~150 ms release, threshold where tanh is still nearly linear, so chords
- * get quieter instead of crushed. */
-#define LIM_T 18000
-static int32_t lim_env = LIM_T;
+/* master (2026-11-12, measured with tools/snd/bench.py): a -6 dB trim (six hits at full MASTER summed to +3 dBFS),
+ * then a look-ahead limiter, then a knee. The old stage (tanh over the whole range + a limiter reacting within a
+ * few samples) added distortion 30 dB under a single kick and 12 dB under six hits, and reshaped bass waves.
+ * Limiter: the signal is delayed LIM_LA samples (1.45 ms); every LIM_SB samples the gain needed for the loudest
+ * of the LIM_LA samples waiting is worked out, and the gain ramps down to it over the next LIM_SB samples, so it
+ * is there before the peak comes out: no wave is ever squashed. It comes back up ~90 ms (>> 12). The knee is
+ * straight up to LIM_T and bends only above it (a safety, the limiter keeps the signal under it). */
+#define OUT_TRIM 1                      /* >> 1: -6 dB */
+#define LIM_T 24576                     /* -2.5 dBFS: the limiter's ceiling and where the knee starts */
+#define LIM_LA 64
+#define LIM_SB 16
+static int32_t lim_dl[2 * LIM_LA], lim_pk[LIM_LA / LIM_SB], lim_cur, lim_g = 32768, lim_gt = 32768, lim_step;
+static uint32_t lim_i;
+static inline int32_t lim_knee(int32_t x)
+{
+    int32_t a = x < 0 ? -x : x;
+    if (a <= LIM_T)
+        return x;
+    a = LIM_T + (softclip((a - LIM_T) * 4) >> 2);          /* tanh over the last 2.5 dB, slope 1 at the knee */
+    return x < 0 ? -a : a;
+}
 /* MENU > USB LEVEL FIXED (for #42: record over USB with the speaker turned down): the mix goes to master_out at the
  * full MASTER level, USB audio takes that (audio.c uac_tap), and only then does MASTER scale what the DAC gets
  * (usb_fixed_dac). MASTER (0, the default): MASTER before master_out, as always (USB follows the knob) */
@@ -91,7 +107,10 @@ static inline int32_t spk_bass(int32_t m)
 
 static inline __attribute__((always_inline)) void master_out(int32_t *l, int32_t *r)
 {
-    int32_t al, ar, a;
+
+#ifdef BENCH_TAP
+    BENCH_TAP(*l, *r);                                  /* tools/emu_shot.c: the mix before the output stage */
+#endif
     *l = dc_block(*l, &dc_l, &dce_l);
     *r = dc_block(*r, &dc_r, &dce_r);
     if (fx_lowcut) {                  /* two one-pole high-passes, error feedback as dc_block (the */
@@ -102,20 +121,42 @@ static inline __attribute__((always_inline)) void master_out(int32_t *l, int32_t
         *r = lowcut1(*r, &lc_r1, &lce[2], sh);
         *r = lowcut1(*r, &lc_r2, &lce[3], sh) + b;
     }
-    al = *l < 0 ? -*l : *l;
-    ar = *r < 0 ? -*r : *r;
-    a = al > ar ? al : ar;
-    if (a > lim_env)
-        lim_env += (a - lim_env) >> 2;
-    else if (lim_env > LIM_T)
-        lim_env -= ((lim_env - LIM_T) >> 12) + 1;
-    if (lim_env > LIM_T) {
-        int32_t g = (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)lim_env);   /* < 32768 */
-        *l = ((*l >> 4) * g) >> 11;                      /* >> 4 first: |l| may be far above Q15 */
-        *r = ((*r >> 4) * g) >> 11;
+    {
+        int32_t x = *l >> OUT_TRIM, y = *r >> OUT_TRIM, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, o;
+        uint32_t k = lim_i % LIM_LA;
+        if (ay > ax)
+            ax = ay;
+        if (ax > lim_cur)
+            lim_cur = ax;
+        *l = lim_dl[2u * k];                            /* LIM_LA samples ago */
+        *r = lim_dl[2u * k + 1u];
+        lim_dl[2u * k] = x;
+        lim_dl[2u * k + 1u] = y;
+        if (++lim_i % LIM_SB == 0u) {                    /* a sub-block in: the gain the waiting ones need */
+            uint32_t j, b = (lim_i / LIM_SB) % (LIM_LA / LIM_SB);
+            int32_t m = 0;
+            lim_pk[b] = lim_cur;
+            lim_cur = 0;
+            for (j = 0; j < LIM_LA / LIM_SB; j++)
+                if (lim_pk[j] > m)
+                    m = lim_pk[j];
+            lim_gt = m > LIM_T ? (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)m) : 32768;
+            lim_step = lim_gt < lim_g ? (lim_gt - lim_g) / LIM_SB - 1 : 0;   /* down: there in LIM_SB samples */
+        }
+        if (lim_step) {
+            lim_g += lim_step;
+            if (lim_g <= lim_gt)
+                lim_g = lim_gt, lim_step = 0;
+        } else if (lim_g < lim_gt)
+            lim_g += ((lim_gt - lim_g) >> 12) + 1;      /* back up, ~90 ms */
+        if (lim_g < 32768) {
+            o = (int32_t)(((int64_t)*l * lim_g) >> 15);
+            *l = o;
+            *r = (int32_t)(((int64_t)*r * lim_g) >> 15);
+        }
     }
-    *l = softclip(*l);
-    *r = softclip(*r);
+    *l = lim_knee(*l);
+    *r = lim_knee(*r);
 }
 
 /* length of one division (N_DIV order) in samples at the song tempo */
