@@ -45,7 +45,7 @@ static const preset_t DIGITAL_PRESETS[] = {
     {"MARIMBA", {8, 32, 8, 8, 60, 30, 0, 0}, {0, 80, 0, 60}, 0, 0, FX(0, 0, 0, 0), PAT(3)},
     {"FUNK KEY", {-8, 8, 24, 40, 90, 25, 20, 0}, {0, 45, 30, 30}, 0, 0, FX(0, 0, 0, 0), PAT(6)},
     /* the FM drum machines (E7 = MACH): E4..E6 are their macros (eng_digital.c MACH_D) */
-    {"BD", {0, 64, 0, 0, 1, 0, 0, 1}, {0, 100, 0, 40}, 0, 0, FX(0, 0, 0, 0), PAT(0)},   /* TUNE PNCH CLIK FM RATIO FOLD CRSH */
+    {"BD", {-27, 64, 0, 0, 1, 0, 0, 1}, {0, 110, 0, 40}, 0, 0, FX(0, 0, 0, 0), PAT(0)},   /* TUNE PNCH CLIK FM RATIO FOLD CRSH */
     {"SD", {-24, 70, 71, 16, 35, 0, 0, 2}, {0, 84, 0, 40}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
     {"CH", {-44, 95, 90, 29, 103, 0, 0, 3}, {0, 58, 0, 30}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
     {"OH", {-44, 95, 90, 29, 103, 0, 0, 3}, {0, 95, 0, 60}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
