@@ -60,6 +60,10 @@ static const preset_t ANALOG_PRESETS[AN_N] = {             /* AN_DEF's first sev
 #define AQ(x) ((int64_t)((x) * 65536.0 + 0.5))       /* a constant as Q16 (folded by the compiler: no float code) */
 #define AN_FLOOR 26844u                             /* 0.0001 in Q28: where the prototype's envelopes start and end */
 #define AN_DECLICK 64u
+/* a hit's samples are Q15 << AN_SH from the oscillators to the voice's output (the mix bus takes them as they are, dsp.c
+ * MIX_SH): an envelope fading a sine keeps its detail (at Q15 a kick's tail at 0.6 s had grit 28 dB under it) */
+#define AN_SH 8
+#define AW(x) ((x) * (1 << AN_SH))                    /* Q15 -> the hit's scale */
 
 /* 2^(x / 65536), Q16 (x up to 14 << 16): the whole part a shift, the rest a Taylor series of e^(f ln 2) in Q30 */
 static int64_t an_exp2(int64_t x)
@@ -208,7 +212,7 @@ static inline uint32_t an_sweep_tick(an_swp_t *s)
 /* a biquad as BiquadFilterNode makes it (the Audio EQ Cookbook's LP, HP and constant-0-dB BP), from g = tan(pi f / FS) and
  * k = 1 / Q, so the coefficients need no cosine near 1: with D = 1 + k g + g^2, LP b0 = g^2 / D, HP 1 / D, BP k g / D,
  * a1 = 2 (1 - g^2) / D, a2 = (1 - k g + g^2) / D (b1, b2: +-2 b0, b0 / -b0). Direct form 1, three products a sample,
- * Q29, the output's history kept with 8 more bits (a low corner's poles sit near 1: the rounding stays far down) */
+ * Q29, in and out at Q15 << AN_SH like the whole hit (a low corner's poles sit near 1: the rounding stays far down) */
 typedef struct { int32_t bl, bh, bb, c1, c2, x1, x2, y1, y2; } an_svf_t;
 #define AN_QDB05 61870                                /* k of BiquadFilterNode's LP / HP Q in dB: 0.5 0.6 0.7 */
 #define AN_QDB06 61162
@@ -237,10 +241,10 @@ static void an_svf_set(an_svf_t *f, int64_t hz, int32_t k)
 }
 static inline int32_t an_bq(an_svf_t *f, int32_t b, int32_t xs)
 {
-    int32_t y = (int32_t)((((int64_t)b * xs << 8) + (int64_t)f->c1 * f->y1 + (int64_t)f->c2 * f->y2) >> 29);
+    int32_t y = (int32_t)(((int64_t)b * xs + (int64_t)f->c1 * f->y1 + (int64_t)f->c2 * f->y2) >> 29);
     f->y2 = f->y1;
     f->y1 = y;
-    return y >> 8;
+    return y;
 }
 static inline int32_t an_lp(an_svf_t *f, int32_t x)
 {
@@ -276,6 +280,14 @@ static inline int32_t an_tanh(int32_t u)                 /* tanh(u / 32768) * 32
     y = i >= 64 ? 32767 : AN_TANH[i] + (((AN_TANH[i + 1] - AN_TANH[i]) * (a & 4095)) >> 12);
     return u < 0 ? -y : y;
 }
+/* the same at Q15 << AN_SH, in and out (the hit's samples): between the table's points a straight line, finely, so a
+ * quiet tail through the shaper keeps every bit */
+static inline int32_t an_tanh_w(int32_t u)
+{
+    int32_t a = u < 0 ? -u : u, i = a >> (12 + AN_SH), y;
+    y = i >= 64 ? 32767 << AN_SH : (AN_TANH[i] << AN_SH) + (int32_t)(((int64_t)(AN_TANH[i + 1] - AN_TANH[i]) * (a & ((4096 << AN_SH) - 1))) >> 12);
+    return u < 0 ? -y : y;
+}
 
 /* ---------------------------------------------------------------- a hit --- */
 typedef struct {
@@ -297,7 +309,7 @@ typedef struct {
 static an_v_t an_v[NTRK][2] __attribute__((section(".pool")));   /* (a track plays one, the other fading out) */
 static struct { int32_t rng; } an_t[NTRK];
 
-static inline int32_t an_noise(int32_t *s) { return (int32_t)noise32(s) >> 16; }   /* -1..1, Q15 */
+static inline int32_t an_noise(int32_t *s) { return (int32_t)noise32(s) >> (16 - AN_SH); }   /* -1..1, Q15 << AN_SH */
 
 static an_v_t *an_of(track_t *t, voice_t *v)
 {
@@ -528,7 +540,7 @@ static inline uint32_t an_clap_env(an_v_t *h)
     return v;
 }
 
-static inline int32_t an_g(int32_t s, uint32_t e) { return (int32_t)(((int64_t)s * (int32_t)(e >> 13)) >> 15); }   /* s x env */
+static inline int32_t an_g(int32_t s, uint32_t e) { return (int32_t)(((int64_t)s * e) >> 28); }   /* s x env (Q28), every bit */
 static inline int32_t an_sq(uint32_t ph) { return ((int32_t)ph >> 31) | 1; }   /* a square, -1 / +1 */
 
 static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -566,7 +578,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             switch (h->mach) {
             case AN_KICK: {
                 uint32_t f = an_sweep_tick(&h->sw);
-                s = an_lp(&h->f[0], an_g(sine_i(h->ph[0]), an_env_tick(&h->e[0])));
+                s = an_lp(&h->f[0], an_g(AW(sine_i(h->ph[0])), an_env_tick(&h->e[0])));
                 h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
                 if (h->e[1].v)
                     s += an_g(an_bp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
@@ -574,7 +586,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             }
             case AN_SNARE: {
                 uint32_t f = an_sweep_tick(&h->sw);
-                s = an_g(sine_i(h->ph[0]) + ((sine_i(h->ph[1]) * 19661) >> 15), an_env_tick(&h->e[0]));
+                s = an_g(AW(sine_i(h->ph[0])) + ((AW(sine_i(h->ph[1])) * (int64_t)19661) >> 15), an_env_tick(&h->e[0]));
                 h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
                 h->ph[1] += (uint32_t)(((uint64_t)inc[1] * f) >> 28);
                 if (h->e[1].v)
@@ -583,7 +595,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             }
             case AN_TOM: {
                 uint32_t f = an_sweep_tick(&h->sw);
-                s = an_lp(&h->f[0], an_g(sine_i(h->ph[0]), an_env_tick(&h->e[0])));
+                s = an_lp(&h->f[0], an_g(AW(sine_i(h->ph[0])), an_env_tick(&h->e[0])));
                 h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
                 if (h->e[1].v | h->e[2].v) {
                     int32_t nz = an_noise(&h->seed);
@@ -595,7 +607,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 break;
             }
             case AN_RIM:
-                s = an_g(an_bp(&h->f[0], an_sq(h->ph[0]) * h->g0 + an_sq(h->ph[1]) * h->g1), an_env_tick(&h->e[0]));
+                s = an_g(an_bp(&h->f[0], AW(an_sq(h->ph[0]) * h->g0 + an_sq(h->ph[1]) * h->g1)), an_env_tick(&h->e[0]));
                 h->ph[0] += inc[0];
                 h->ph[1] += inc[1];
                 if (h->e[1].v)
@@ -609,7 +621,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 }
                 break;
             case AN_COW:
-                s = an_g(an_bp(&h->f[0], (an_sq(h->ph[0]) + an_sq(h->ph[1])) * 19660), an_env_tick(&h->e[0]));
+                s = an_g(an_bp(&h->f[0], AW((an_sq(h->ph[0]) + an_sq(h->ph[1])) * 19660)), an_env_tick(&h->e[0]));
                 h->ph[0] += inc[0];
                 h->ph[1] += inc[1];
                 if (h->e[1].v)
@@ -617,7 +629,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 break;
             default: {                                /* HAT, CYMBAL: the six squares at 0.1 each */
                 int32_t six = (an_sq(h->ph[0]) + an_sq(h->ph[1]) + an_sq(h->ph[2]) + an_sq(h->ph[3]) + an_sq(h->ph[4]) +
-                               an_sq(h->ph[5])) * 3277;
+                               an_sq(h->ph[5])) * AW(3277);
                 for (k = 0; k < 6u; k++)
                     h->ph[k] += inc[k];
                 if (h->mach == AN_HAT) {
@@ -634,10 +646,10 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
             }
         }
         /* the track chain: LEVEL x 1.1, the shaper's input (-1..1), tanh(k x) / tanh(k), CRUSH */
-        x = clamp((int32_t)(((int64_t)s * gain) >> 15), -32767, 32767);
-        y = (int32_t)(((int64_t)an_tanh((x * kk) >> 12) * ninv) >> 14);
+        x = clamp((int32_t)(((int64_t)s * gain) >> 15), -AW(32767), AW(32767));
+        y = (int32_t)(((int64_t)an_tanh_w((int32_t)(((int64_t)x * kk) >> 12)) * ninv) >> 14);
         if (cr)                                       /* on a coarse grid (to the nearest: tails die to 0) */
-            y = (int32_t)(((((int64_t)y * qi + 32768) >> 16) * q) >> 16);
+            y = (int32_t)(((((int64_t)y * qi + (1 << (15 + AN_SH))) >> (16 + AN_SH)) * q) >> (16 - AN_SH));
         if (h->atg) {                                 /* CLAP's ATK */
             y = (int32_t)(((int64_t)y * (int32_t)(h->atg >> 15)) >> 15);
             h->atg += h->ati;
@@ -650,23 +662,32 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
      * restart stays as before the trim */
     k = (uint32_t)AN_TRIM[h->mach % AN_N];
     dc = h->dc;
-    if (RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], (int32_t)k)) {
-        trim = VOICE_FS;
-        dc = (int32_t)(((int64_t)dc * (int32_t)k) >> 12);
-    } else {
-        k = 0;
+    {
+        int32_t fq[CTL];                              /* (the FILTER page's filter is Q15: it gets a copy) */
+        for (i = 0; i < n; i++)
+            fq[i] = d_[i] >> AN_SH;
+        if (RAMCALL(flt_run)(t, v, fq, n, m, p[P_FTYPE], (int32_t)k)) {
+            trim = VOICE_FS;
+            dc = (int32_t)(((int64_t)dc * (int32_t)k) >> 12);
+            for (i = 0; i < n; i++)
+                d_[i] = AW(fq[i]);
+        } else {
+            k = 0;
+        }
     }
     for (i = 0; i < n; i++) {
-        int32_t y = mulq15(d_[i], velg);
+        int32_t y = (int32_t)(((int64_t)d_[i] * velg) >> 15);
         h->last = y;
         if (h->dcn) {                                 /* the old hit's last value, fading out */
             y += (dc * h->dcn) >> 6;                      /* (/ AN_DECLICK) */
             h->dcn--;
         }
-        out[i] += (int32_t)(((int64_t)y * amp_at(m, i) * trim) >> (30 - MIX_SH));   /* (voice_amp, with AN_TRIM) */
+        out[i] += (int32_t)(((int64_t)y * amp_at(m, i) * trim) >> (30 + AN_SH - MIX_SH));   /* (voice_amp, with AN_TRIM) */
     }
-    if (k)
-        h->last = (h->last << 8) / (int32_t)(k >> 4);
+    if (k) {                                          /* (/ k, Q12: 32-bit, no 64-bit divide) */
+        int32_t kd = (int32_t)(k >> 4), qd = h->last / kd;
+        h->last = qd * 256 + ((h->last - qd * kd) * 256) / kd;
+    }
     *hp = hv;
 }
 
