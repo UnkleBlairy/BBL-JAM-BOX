@@ -5,7 +5,7 @@
  * Every knob that moves smoothly reaches the sound through here, as a Q8 value (256 in-betweens a step: smq / smg):
  *   - its stored value glides to each new one at the pace it is being turned: the time between the last two turns
  *     of that knob (sm_turn stamps them, before the value is written), so a steady turn is one straight line, a slow
- *     turn as smooth as a fast one. The first click of a turn glides SM_FIRST_MS. A change no hand made (a lock,
+ *     turn as smooth as a fast one. The first click of a turn glides SM_FIRST_MS; then 1.5 x the averaged pace (SM_MIN_MS .. SM_LONG_MS). A change no hand made (a lock,
  *     a sound loaded, a reset) only de-clicks: SM_SNAP_MS. Macros, faders, the crossfader and MIDI CCs stamp too
  *   - the LFOs and the matrix (mod.c) add their offset on top at Q8, not rounded to whole steps
  * The engines read smq() where they used t->p (the integer stays for the screen, saves, locks: nothing else changes).
@@ -25,13 +25,17 @@ static const uint8_t SM_GID[SKG_N] = {G_MIDI, G_SYNC, G_CRATE, G_CDEPTH, G_INFO,
 _Static_assert(G_A_TYP + 13 == G_A_REV, "SM_GID: ALL's knobs");
 
 #define SM_SNAP_MS 3u      /* a change no hand made: just no click */
-#define SM_FIRST_MS 25u    /* the first click of a turn */
-#define SM_MAX_MS 600u     /* clicks further apart than this are a new turn */
+#define SM_FIRST_MS 300u   /* the first click of a turn (we can't know when the next comes: a pot's pace) */
+#define SM_TURN_MS 2000u   /* clicks further apart than this are a new turn (Blair turns the Elite's knobs very slowly) */
+#define SM_HAND_MS 300u    /* a change this soon after a stamp is a hand's */
+#define SM_MIN_MS 40u      /* a hand's glide at the least: clicks arrive unevenly (the main loop draws between reads) */
+#define SM_LONG_MS 3000u   /* .. at the most */
 typedef struct {
     int32_t v, d;          /* the stored value gliding (Q16), its step a block */
     int32_t out;           /* what the sound takes: v + the modulation, Q8 */
     uint16_t left;         /* the glide's blocks left */
-    uint16_t tms, gap;     /* sm_turn: when it was last turned (ms, low 16 bits), the time between the last two turns */
+    uint16_t tms, gap;     /* sm_turn: when it was last turned (ms, low 16 bits), the turn's pace: the time between its
+                            * clicks, averaged (0: its first click) */
     int16_t base;          /* the stored value the glide goes to */
 } sm_s;
 static sm_s sm_tr[NTRK][SK_NT], sm_gl[SKG_N];
@@ -67,7 +71,8 @@ static void sm_turn(const int16_t *vp)
     if (!s)
         return;
     now = fm1_ms & 0xFFFFu;
-    s->gap = (uint16_t)(now - s->tms);
+    k = (now - s->tms) & 0xFFFFu;                       /* (k: the time since the last click) */
+    s->gap = (uint16_t)(k > SM_TURN_MS ? 0u : s->gap ? (s->gap + k) / 2u : k);
     s->tms = (uint16_t)now;
 }
 
@@ -79,12 +84,14 @@ static inline __attribute__((always_inline)) void sm_step(sm_s *s, int32_t base,
         s->base = (int16_t)base;
         if (!sm_ready)
             ms = 0u;
-        else if (since > SM_MAX_MS)                    /* no hand: a lock, a load */
+        else if (since > SM_HAND_MS)                   /* no hand: a lock, a load */
             ms = SM_SNAP_MS;
-        else if (ms > SM_MAX_MS)
+        else if (!ms)
             ms = SM_FIRST_MS;
-        else if (ms < SM_SNAP_MS)
-            ms = SM_SNAP_MS;
+        else {                                          /* 1.5 clicks long: the glides overlap, never stop and wait */
+            ms = ms * 3u / 2u;
+            ms = ms < SM_MIN_MS ? SM_MIN_MS : ms > SM_LONG_MS ? SM_LONG_MS : ms;
+        }
         bl = ms * (uint32_t)(FS / 1000) / nb;
         if (!bl) {
             s->v = base * 65536;

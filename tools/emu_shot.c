@@ -53,6 +53,7 @@ int main(int argc,char**argv){
     else if(!strcmp(s,"state?")) printf("sgrid=%u page=%u ly=%u lyt0=%u tm=%u hint=%u msg=%u grid=%u\n", ui.sgrid, ui.page, ui.ly, ui.ly_t0 & 15u, tm_dn, gb_hint, ui.msg_t, song.grid);
     else if(!strncmp(s,"tapms:",6)) { int b,d; sscanf(s+6,"%d,%d",&b,&d); web_buttons(1u<<b); run(d); web_buttons(0); run(120);} 
     else if(!strcmp(s,"playing?")) printf("playing=%u\n", web_playing());
+    else if(!strncmp(s,"encs:",5)) { int r,n,ms; sscanf(s+5,"%d,%d,%d",&r,&n,&ms); for(int i=0;i<(n<0?-n:n);i++){ web_enc(r,n<0?-1:1); run(ms);} }   /* encoder role r turned n clicks, one every ms */
     else if(!strncmp(s,"encx:",5)) { int r,n; sscanf(s+5,"%d,%d",&r,&n); for(int i=0;i<(n<0?-n:n);i++){ web_enc(r,n<0?-1:1); run(30);} }
     else if(!strcmp(s,"acid?")) { acid_t *a=acid_of(song.sel); uint32_t k=song.sel; printf("play=%u len=%u dir=%u sel=%u go=%u st=%u pul=%u nx=%u seq_n=%u note=%u hold=%u page=%s sgrid=%u grid=%u\n", a->play,a->stages,a->dir,acid_sel[k],acid_rt[k].go,acid_rt[k].st,acid_rt[k].pul,acid_rt[k].nx,trk[k].seq_n,trk[k].seq_notes[0],trk[k].seq_hold,PAGES[ui.page].title,ui.sgrid,song.grid); }
     else if(!strcmp(s,"vox?")) { track_t *t=TSEL; for(int i=0;i<NVOICE;i++) if(t->v[i].active) printf(" v%d n%u g%u st%u pc%d p%d", i, t->v[i].note, t->v[i].gate, t->v[i].stage, t->v[i].pitch_cur, t->v[i].pitch16); printf("\n"); }
