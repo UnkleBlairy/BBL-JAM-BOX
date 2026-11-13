@@ -124,6 +124,7 @@ static int64_t an_div(int64_t n, int64_t d)
 static int64_t an_pow(int64_t b, int64_t e) { return b <= 0 ? 0 : an_exp2((an_log2(b) * e) >> 16); }   /* b^e, Q16 */
 static int64_t an_mul(int64_t a, int64_t b) { return (a * b) >> 16; }
 static int64_t an_x(int32_t p) { return (int64_t)((clamp(p, 0, 127) << 16) / 127); }   /* a knob 0..127 as 0..1 */
+static int64_t an_xq(int32_t q8) { return (int64_t)((clamp(q8, 0, 127 << 8) << 8) / 127); }   /* .. a Q8 one (smooth.c) */
 static uint32_t an_samples(int64_t sec) { int64_t n = (sec * FS) >> 16; return n < 1 ? 1u : (uint32_t)n; }
 static uint32_t an_inc(int64_t hz)                                      /* Hz (Q16) -> phase increment (< FS / 2) */
 {
@@ -555,11 +556,11 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     hv = *hp;
     trim = (VOICE_FS * AN_TRIM[h->mach % AN_N]) >> 12;  /* (after the copy: before it, h is the last hit rendered) */
     /* the track chain for this block (applyFx): CRUSH, DRIVE, LEVEL */
-    g = an_x(p[P_LN1]);
-    dr = an_x(p[P_E6]);
+    g = an_xq(smq(t, SK_LN1));                          /* (smooth.c: Q8, gliding at the pace turned) */
+    dr = an_xq(smq(t, SK_E6));
     kk = (int32_t)((AQ(1.0) + dr * 3) >> 4);                        /* the shaper's drive, Q12 (1 .. 4) */
     ninv = (int32_t)((32767u << 14) / (uint32_t)an_tanh(kk << 3));    /* 1 / tanh(k), Q14 */
-    gain = (int32_t)((an_x(p[P_LN0]) * AQ(1.1)) >> 17);               /* LEVEL x 1.1, Q15 */
+    gain = (int32_t)((an_xq(smq(t, SK_LN0)) * AQ(1.1)) >> 17);               /* LEVEL x 1.1, Q15 */
     cr = g > 0;
     if (cr && h->gk != (int32_t)g) {                  /* (when it moved) the step is for after AN_TRIM, so quiet machines crush alike */
         uint32_t st = ((uint32_t)an_exp2(g * CRUSH_BITS) / AN_TRIM[h->mach % AN_N]) << 12;   /* (32-bit: no 64-bit divide here) */

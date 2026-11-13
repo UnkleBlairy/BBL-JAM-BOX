@@ -139,12 +139,12 @@ static AUDIO_RAM void mono_run(track_t *t, voice_t *v, int32_t *out, uint32_t n,
         if (!v->gate)
             fs = 4;
         if (fs == 1) {
-            fe += (int32_t)ENV_LIN[p[P_FE_ATK] & 127];
+            fe += (int32_t)SM_TABL(ENV_LIN, smq(t, SK_FEATK));
             if (fe >= (1 << 24)) { fe = 1 << 24; fs = 2; }
         } else if (fs == 2) {
-            fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, ENV_EXP[p[P_FE_DEC] & 127]) : sus;
+            fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, SM_TAB(ENV_EXP, smq(t, SK_FEDEC))) : sus;
         } else if (fs == 4) {
-            fe -= mulq16(fe, ENV_EXP[p[P_FE_REL] & 127]);
+            fe -= mulq16(fe, SM_TAB(ENV_EXP, smq(t, SK_FEREL)));
         }
         fe = clamp(fe, 0, 1 << 24);
         v->s[2] = fe;

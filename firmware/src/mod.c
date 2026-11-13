@@ -86,7 +86,7 @@ typedef struct {                 /* a part's, while mix_part renders it (one per
     int32_t pit, cut, shp, gain; /* per voice, from the per-track sources (gain Q15) */
     int32_t ldep;                /* DEPTH: the track LFO's gain (Q15; 32767 = none, track_render leaves it alone) */
     uint8_t vsrc[NMSLOT], vdst[NMSLOT];
-    int8_t vamt[NMSLOT];
+    int16_t vamt[NMSLOT];    /* (Q8: smooth.c) */
     uint8_t kid[MOD_NK];         /* per-block: the parameter, its stored value */
     int16_t keep[MOD_NK];
     int32_t off8[MOD_NK];        /* .. the modulation's offset, Q8 (smooth.c: the sound takes it unrounded) */
@@ -144,24 +144,24 @@ static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
 }
 
 /* AMP: the gain (Q15, 0..32767) of source x (bipolar: as 0..1) at amount a */
-static int32_t mod_gain(uint32_t s, int32_t x, int32_t a)
+static int32_t mod_gain(uint32_t s, int32_t x, int32_t a8)   /* (a8: the AMT, Q8: smooth.c) */
 {
     int32_t u = MS_BIPOLAR(s) ? (x + 32768) >> 1 : x;
-    return clamp(32767 - (a > 0 ? ((32767 - u) * a) >> 6 : (u * -a) >> 6), 0, 32767);
+    return clamp(32767 - (a8 > 0 ? ((32767 - u) * a8) >> 14 : (u * -a8) >> 14), 0, 32767);
 }
 
 /* a per-voice destination d by source value x, amount a */
-static void mod_voice_add(uint32_t s, uint32_t d, int32_t x, int32_t a, int32_t *pit, int32_t *cut, int32_t *shp,
-                          int32_t *gain)
+static void mod_voice_add(uint32_t s, uint32_t d, int32_t x, int32_t a8, int32_t *pit, int32_t *cut, int32_t *shp,
+                          int32_t *gain)                /* (a8: the AMT, Q8: smooth.c) */
 {
     if (d == MD_PITCH)
-        *pit += (x * a * 3) >> 15;
+        *pit += (int32_t)(((int64_t)x * a8 * 3) >> 23);
     else if (d == MD_CUT)
-        *cut += (x * a) >> 7;
+        *cut += (x * a8) >> 15;
     else if (d == MD_SHP)
-        *shp += (x * a) >> 7;
+        *shp += (x * a8) >> 15;
     else
-        *gain = mulq15(*gain, mod_gain(s, x, a));
+        *gain = mulq15(*gain, mod_gain(s, x, a8));
 }
 
 /* DEPTH: the track LFO's gain (Q15) from the DEPTH slots, 32767 = none (lfo: the LFO unscaled; a per-voice source
@@ -175,7 +175,7 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
     for (k = 0; k < NMSLOT; k++) {
         uint32_t s = (uint32_t)p[P_M1SRC + 3u * k];
         if (p[P_M1DST + 3u * k] == MD_DEPTH && p[P_M1AMT + 3u * k] && s && s < MS_N)
-            g = mulq15(g, mod_gain(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, mod_tsrc(t, s, lfo), p[P_M1AMT + 3u * k]));
+            g = mulq15(g, mod_gain(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, mod_tsrc(t, s, lfo), smq(t, SK_A1 + k)));
     }
     return g;
 }
@@ -286,9 +286,9 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
             if (MS_VOICE(s)) {
                 mw->vsrc[mw->nv] = (uint8_t)s;
                 mw->vdst[mw->nv] = (uint8_t)d;
-                mw->vamt[mw->nv++] = (int8_t)a;
+                mw->vamt[mw->nv++] = (int16_t)smq(t, SK_A1 + k);
             } else {                                    /* (a UNI LFO, 0..1, takes AMP as ENV does) */
-                mod_voice_add(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, d, mod_tsrc(t, s, lfo), a, &mw->pit, &mw->cut,
+                mod_voice_add(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, d, mod_tsrc(t, s, lfo), smq(t, SK_A1 + k), &mw->pit, &mw->cut,
                               &mw->shp, &mw->gain);
             }
             continue;
@@ -305,7 +305,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
                 off[j] = 0;
                 mw->nk++;
             }
-            off[j] += (((x * a) >> 6) * (pd->max - pd->min)) >> 7;   /* (Q8: smooth.c takes it whole) */
+            off[j] += (((x * smq(t, SK_A1 + k)) >> 14) * (pd->max - pd->min)) >> 7;   /* (Q8: smooth.c takes it whole; AMT gliding too) */
         }
     }
     if (ALL_IN(t))
@@ -380,7 +380,7 @@ static int32_t fxlfo_block(uint32_t k, uint32_t n)      /* LFO k a block of n on
 {
     uint32_t old = fxlfo[k].ph, ph;
     if (song.g[FXL_SET[k][0]]) {                        /* SYNC OFF: as a track's free LFO */
-        ph = old + LFO_INC[song.g[FXL_SET[k][4]] & 127];
+        ph = old + SM_TABL(LFO_INC, smg(SKG_F1FREE + k));   /* (smooth.c) */
     } else {
         uint32_t cyc = div_samples(LSYNC_DIV[1u + (uint32_t)song.g[FXL_ID[k][0]] % NELEM(N_FXRATE)]), q, r;
         cyc = cyc ? cyc : 1u;
@@ -520,7 +520,7 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
             }
             g = MDX[d - MD_X0] & 0x7Fu;
             if ((j = mg_slot(g, off)) < MG_N)
-                off[j] += (((mod_tsrc(t, s, lfo) * a) >> 6) * (GP[g].max - GP[g].min)) >> 7;   /* (Q8) */
+                off[j] += (((mod_tsrc(t, s, lfo) * smq(t, SK_A1 + k)) >> 14) * (GP[g].max - GP[g].min)) >> 7;   /* (Q8; AMT smooth.c's) */
         }
     }
     for (j = 0; j < mg_n; j++) {

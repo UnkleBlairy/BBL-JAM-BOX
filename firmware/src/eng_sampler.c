@@ -474,7 +474,7 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     smp_s_t *s = &smp_s[(uint32_t)(t - trk) % NPART];
     uint32_t near = lf >= 16u, hold = SMP_HOLD[lf];  /* LOFI (live): nearest sample above ~12 %, the sample-hold, */
     uint32_t sh = lf >= 2u ? 16u - (16u * 127u - 12u * lf + 63u) / 127u : 0u;   /* 16 .. 4 bits */
-    int32_t lg = p[P_LN0] * 284;                      /* LEVEL: 0 .. 1.1 (the prototype's), Q15 */
+    int32_t lg = (clamp(smq(t, SK_LN0), 0, 127 << 8) * 284) >> 8;   /* LEVEL: 0 .. 1.1 (the prototype's), Q15 (smooth.c: Q8) */
     if (!hp)
         return;
     hv = *hp;
@@ -488,7 +488,7 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         step = (uint32_t)(((uint64_t)r * h->srq) >> 16);
     }
     hq = 1u << (h->gb - 1u + 16u);                    /* half a grain, Q16 */
-    adv = (1u << (h->gb - 1u + 20u)) / SMP_STRETCH[(uint32_t)p[P_E1] & 127u];   /* STRETCH (live): the next grain, Q8 */
+    adv = (1u << (h->gb - 1u + 20u)) / (uint32_t)SM_TAB(SMP_STRETCH, smq(t, SK_E1));   /* STRETCH (live, smooth.c): the next grain, Q8 */
     if (h->scr && !h->done)
         smp_scrub_block(h, s, p, clamp(p[P_DIST], 0, 127), n, r);
     /* DRIVE here, the filter and its envelope after the block (flt_run) */

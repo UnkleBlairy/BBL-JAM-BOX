@@ -66,7 +66,7 @@ static __attribute__((noinline)) uint32_t lfo_sync_inc(const track_t *t)   /* (n
 static void track_lfo_adv(track_t *t)
 {
     uint32_t old = t->lfo_ph;
-    t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[t->p[P_LRATE] & 127];
+    t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : SM_TABL(LFO_INC, smq(t, SK_LRATE));   /* (smooth.c) */
     t->lfo_wrap = t->lfo_ph < old;
 }
 static void track_lfo_end(track_t *t)
@@ -88,7 +88,7 @@ static void track_lfo_end(track_t *t)
 static void track_lfo_tick(track_t *t)                  /* (one core: the whole block in track_render, as up to 1.6) */
 {
     uint32_t old = t->lfo_ph;
-    t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[t->p[P_LRATE] & 127];
+    t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : SM_TABL(LFO_INC, smq(t, SK_LRATE));   /* (smooth.c) */
     if (t->lfo_ph < old) {
         t->lfo_prev = (int16_t)mod_sh(t);               /* mod.c SLEW: it glides on from there */
         t->lfo_rnd = lfo_rand(t);
@@ -610,9 +610,9 @@ static __attribute__((noinline)) void esync_coef(track_t *t)   /* (not inlined: 
         T_ESYNC(t)[1] = esync_one(q, p[P_DEC], 1);
         T_ESYNC(t)[2] = esync_one(q, p[P_REL], 2);
     } else {                                            /* OFF: the tables, as always */
-        T_ESYNC(t)[0] = ENV_LIN[p[P_ATK] & 127];
-        T_ESYNC(t)[1] = ENV_EXP[p[P_DEC] & 127];
-        T_ESYNC(t)[2] = ENV_EXP[p[P_REL] & 127];
+        T_ESYNC(t)[0] = SM_TABL(ENV_LIN, smq(t, SK_ATK));   /* (smooth.c: Q8, between the table's values) */
+        T_ESYNC(t)[1] = SM_TAB(ENV_EXP, smq(t, SK_DEC));
+        T_ESYNC(t)[2] = SM_TAB(ENV_EXP, smq(t, SK_REL));
     }
 }
 

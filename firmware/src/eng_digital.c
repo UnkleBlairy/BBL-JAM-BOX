@@ -109,14 +109,14 @@ static uint8_t digital_stage[NPART][NVOICE][4];
 /* FM SYN's modulator envelopes: Q24 level (bits 0..24), bit 25 = attacking; D's sits in s[3] << 4 */
 #define SYN_FULL (1 << 24)
 #define SYN_ATTACK (1 << 25)
-static AUDIO_RAM int32_t syn_env(int32_t st, int32_t atk, int32_t dec)   /* one block on */
+static AUDIO_RAM int32_t syn_env(int32_t st, int32_t atk8, int32_t dec8, int hold)   /* one block on (times Q8: smooth.c) */
 {
     int32_t e = st & (SYN_ATTACK - 1);
     if (st & SYN_ATTACK) {
-        e += (int32_t)ENV_LIN[atk & 127];
+        e += (int32_t)SM_TABL(ENV_LIN, atk8);
         return e >= SYN_FULL ? SYN_FULL : e | SYN_ATTACK;
     }
-    return dec >= 127 ? e : e - mulq16(e, ENV_EXP[dec & 127]);   /* (DEC at the top: HOLD) */
+    return hold ? e : e - mulq16(e, SM_TAB(ENV_EXP, dec8));   /* (DEC at the top: HOLD) */
 }
 
 static void digital_note_on(track_t *t, voice_t *v)
@@ -155,6 +155,19 @@ static inline __attribute__((always_inline)) uint32_t fm_ratio_inc(uint32_t inc,
 }
 
 static inline __attribute__((always_inline)) uint32_t digital_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 2065u; }
+static inline __attribute__((always_inline)) uint32_t digital_modq(int32_t x, int32_t idx8) { return (uint32_t)((x * idx8) >> 8) * 2065u; }   /* (idx Q8: smooth.c) */
+/* TUNE at a Q8 knob value (smooth.c), straight onto an increment: at each whole value exactly tune_q8's (the drums stay
+ * as tuned), in between a straight line (whole 1/256 ratio steps would still be heard gliding) */
+static uint32_t tune_inc(uint32_t inc, int32_t q8)
+{
+    int32_t v = q8 >> 8, f = q8 & 255;
+    uint32_t r = tune_q8(v) << 8;                       /* Q16 */
+    uint64_t x;
+    if (f)
+        r = (uint32_t)((int32_t)r + ((int32_t)(tune_q8(v + 1) - tune_q8(v)) * f));
+    x = ((uint64_t)(inc >> 8) * r) >> 8;
+    return x > 0x73000000u ? 0x73000000u : (uint32_t)x;   /* (kept below Nyquist, as fm_ratio_inc) */
+}
 
 static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, const vmod_t *m, int32_t mo, int32_t pre);   /* (below) */
 /* the filter after the operators: ANALOG's (eng_analog.c: Simper's SVF, LP / BP / HP, drive, soft knee) */
@@ -194,43 +207,52 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
     fb1 = v->s[5];
     fb2 = v->s[6];
     if (mach) {   /* the machine's block setup: s[4] its main envelope (rate from E2 / E3), ph4 a fast sweep, both Q24 decaying to 0 */
-        int32_t en = v->s[4], sw = (int32_t)ph4, a1 = p[P_E1], a2 = p[P_E2], a3 = p[P_E3], e4 = p[P_E4];
-        int32_t a4s = e4;
-        uint32_t bi = fm_ratio_inc(m->inc, tune_q8(p[P_E0]));    /* TUNE */
-        en -= mulq16(en, ENV_EXP[(mach == 5u ? a3 : mach == 1u ? 28 + (a1 >> 1) : a2) & 127]);   /* (BD: PNCH is its fall's length too) */
-        sw -= mulq16(sw, ENV_EXP[mach == 2u ? clamp(LAB(11, 44) + ((a4s * LAB(26, 98)) >> 8), 0, 127) : mach == 1u ? LAB(8, 86) : 44]);   /* (SD: its pitch drop lasts ~17 ms, long enough to hear) */
+        /* the knobs as the sound takes them, Q8 (smooth.c: gliding at the pace turned); a1 e4 whole for the knobs that
+         * pick a ratio from a list (SD O2, PERC RATIO, BD RATIO), stepped by design */
+        int32_t q1 = clamp(smq(t, SK_E1), 0, 127 << 8), q2 = clamp(smq(t, SK_E2), 0, 127 << 8);
+        int32_t q3 = clamp(smq(t, SK_E3), 0, 127 << 8), q4 = clamp(smq(t, SK_E4), 0, 127 << 8), q5 = clamp(smq(t, SK_E5), 0, 127 << 8);
+        int32_t en = v->s[4], sw = (int32_t)ph4, a1 = p[P_E1], a3 = p[P_E3], e4 = p[P_E4];
+        uint32_t bi = tune_inc(m->inc, smq(t, SK_E0));           /* TUNE */
+        en -= mulq16(en, SM_TAB(ENV_EXP, mach == 5u ? q3 : mach == 1u ? (28 << 8) + (q1 >> 1) : q2));   /* (BD: PNCH is its fall's length too) */
+        if (mach == 2u) {                                            /* SD: its pitch drop lasts ~17 ms, long enough to hear; SWP */
+            int32_t w = q4 >> 8, f = q4 & 255, s0 = clamp(LAB(11, 44) + ((w * LAB(26, 98)) >> 8), 0, 127);   /* (as it was at each */
+            int32_t s1 = clamp(LAB(11, 44) + (((w + 1) * LAB(26, 98)) >> 8), 0, 127);                        /* whole value) */
+            sw -= mulq16(sw, SM_TAB(ENV_EXP, (s0 << 8) + (s1 - s0) * f));
+        } else {
+            sw -= mulq16(sw, ENV_EXP[mach == 1u ? LAB(8, 86) : 44]);
+        }
         v->s[4] = en;
         ph4 = (uint32_t)sw;
         mA = en >> 9;                                                /* Q15 */
         mB = sw >> 9;
         mE = e4;
-        mF = p[P_E5] ? 32 + p[P_E5] * 2 : 0;                         /* FOLD: a wavefolder after the voice */
+        mF = q5 ? (32 << 4) + (q5 >> 3) : 0;                         /* FOLD: a wavefolder after the voice (Q4) */
         mG = clamp((p[P_E6] * 13 + 63) / 127, 0, 13);                /* CRSH: bits dropped, from the first notch */
         mR = 1 + (p[P_E6] >> (mach == 3u || mach == 4u ? 3 : 4));                                     /* .. and the sample rate held (1..8 samples) */
         if (mach == 1) {                                             /* BD: TUNE PNCH CLIK FM | RATIO FOLD CRSH */
-            mi0 = fm_ratio_inc(bi, 256 + ((lab_pow(mA, LAB(4, 0)) * a1 * LAB(3, 16)) >> 15));   /* PNCH: the pitch starts up to 8x high; the more, the longer it falls */
-            mC = mulq15(lab_pow(LAB(9, 0) ? mB : mA, LAB(2, 1)), a2 * LAB(1, 199));   /* CLIK: noise, gain follows the envelope squared */
-            mD = (a3 * LAB(5, 8)) >> 5;                                 /* FM: the index of a second sine on the first */
+            mi0 = fm_ratio_inc(bi, 256 + ((lab_pow(mA, LAB(4, 0)) * ((q1 * LAB(3, 16)) >> 4)) >> 19));   /* PNCH: the pitch starts up to 8x high; the more, the longer it falls */
+            mC = mulq15(lab_pow(LAB(9, 0) ? mB : mA, LAB(2, 1)), (q2 * LAB(1, 199)) >> 8);   /* CLIK: noise, gain follows the envelope squared */
+            mD = (q3 * LAB(5, 8)) >> 5;                                 /* FM: the index of a second sine on the first (Q8) */
             mi1 = fm_ratio_inc(mi0, RATIO_Q8[clamp(e4, 0, 14)]);       /* RATIO: that sine's, of the first (it falls with it) */
         } else if (mach == 2) {                                      /* SD: TUNE NOIS NDEC O2 | SWP FOLD CRSH */
-            mi0 = fm_ratio_inc(bi, 256 + ((mB * e4 * LAB(12, 29)) >> 17));          /* SWP: up to 3x at the hit, falling to TUNE */
+            mi0 = fm_ratio_inc(bi, 256 + ((mB * ((q4 * LAB(12, 29)) >> 8)) >> 17));   /* SWP: up to 3x at the hit, falling to TUNE */
             mi1 = fm_ratio_inc(mi0, fm_rq(a3));                         /* O2: the second sine, a ratio of the first (1/8 steps) */
-            mC = a1 * LAB(16, 258);
+            mC = (q1 * LAB(16, 258)) >> 8;
             mD = LAB(18, 13520);                                       /* the noise's high-pass corner (fixed) */
             mH = mulq15(lab_pow(mB, LAB(21, 1)), LAB(17, 22000));
             mT = 32767 - mulq15(32767 - mA, clamp(LAB(25, 0) * 258, 0, 32767));                        /* the crack: a few ms of noise at the hit */
         } else if (mach <= 4u) {                                     /* HH / CYM: TUNE METL TONE R2 | R3 FOLD CRSH */
             mi0 = bi;
-            mi1 = fm_ratio_inc(bi, 64u + (uint32_t)a3 * 8u);              /* R2, R3: osc 2 and 3 as ratios of osc 1, (64 + 8 R) / 256 */
-            mi2 = fm_ratio_inc(bi, 64u + (uint32_t)e4 * 8u);
-            mC = a1 * LAB(32, 258);
-            mD = LAB(34, 1500) + a2 * LAB(35, 200);
+            mi1 = fm_ratio_inc(bi, 64u + ((uint32_t)q3 >> 5));            /* R2, R3: osc 2 and 3 as ratios of osc 1, (64 + 8 R) / 256 */
+            mi2 = fm_ratio_inc(bi, 64u + ((uint32_t)q4 >> 5));
+            mC = (q1 * LAB(32, 258)) >> 8;
+            mD = LAB(34, 1500) + ((q2 * LAB(35, 200)) >> 8);
             mE = LAB(43, mach == 3u ? 3 : 0);                            /* the fixed FM of osc 2 (a hat 3, a cymbal 0) */
             mT = 32767 - mulq15(32767 - mA, clamp(LAB(41, 0) * 258, 0, 32767));
         } else {                                                     /* PERC: TUNE RATIO IDX IDEC | SWP FOLD CRSH */
-            mi0 = fm_ratio_inc(bi, 256 + ((mB * e4) >> 12));
+            mi0 = fm_ratio_inc(bi, 256 + ((mB * q4) >> 20));
             mi1 = fm_ratio_inc(bi, fm_rq(a1));
-            mC = (a2 * mA) >> 15;
+            mC = (q2 * mA) >> 15;                                       /* (Q8) */
         }
     }
     for (i = 0; i < n; i++) {
@@ -238,7 +260,7 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
         if (mach) {
             int32_t nz = ((int32_t)(noise32(&fb2) >> 17) - 16384) * 2;
             if (mach == 1) {
-                o1 = sine_i(ph0 + digital_mod(sine_i(ph1), mD));
+                o1 = sine_i(ph0 + digital_modq(sine_i(ph1), mD));
                 ph1 += mi1;
                 s = mulq15(LAB(10, 53) ? softclip((o1 * (32 + LAB(10, 53))) >> 5) : o1, LAB(0, 28921)) + mulq15(nz, mC);
                 ph0 += mi0;
@@ -259,12 +281,12 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
                 ph1 += mi1;
                 ph2 += mi2;
             } else {
-                s = sine_i(ph0 + digital_mod(sine_i(ph1), mC));
+                s = sine_i(ph0 + digital_modq(sine_i(ph1), mC));
                 ph0 += mi0;
                 ph1 += mi1;
             }
             if (mF)
-                s = sine_i((uint32_t)((s * mF) >> 5) << 16);
+                s = sine_i((uint32_t)((s * mF) >> 9) << 16);
             if (mR > 1) {
                 if ((i % (uint32_t)mR) == 0)
                     mHold = s;
@@ -547,12 +569,12 @@ static AUDIO_RAM int flt_run(track_t *t, voice_t *v, int32_t *d, uint32_t n, con
     if (!v->gate)
         fs = 4;
     if (fs == 1) {
-        fe += (int32_t)ENV_LIN[p[P_FE_ATK] & 127];
+        fe += (int32_t)SM_TABL(ENV_LIN, smq(t, SK_FEATK));
         if (fe >= (1 << 24)) { fe = 1 << 24; fs = 2; }
     } else if (fs == 2) {
-        fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, ENV_EXP[p[P_FE_DEC] & 127]) : sus;
+        fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, SM_TAB(ENV_EXP, smq(t, SK_FEDEC))) : sus;
     } else if (fs == 4) {
-        fe -= mulq16(fe, ENV_EXP[p[P_FE_REL] & 127]);
+        fe -= mulq16(fe, SM_TAB(ENV_EXP, smq(t, SK_FEREL)));
     }
     fe = clamp(fe, 0, 1 << 24);
     v->s[2] = fe;
@@ -615,8 +637,8 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
     uint32_t id = fm_ratio_inc(m->inc, SYN_R[clamp(p[P_E3], 0, SYN_NR - 1)]);
     /* the modulator envelopes, one block on: the depths 0..2032 (AMT x envelope) */
     int32_t ec0 = v->s[4], ed0 = (int32_t)((uint32_t)v->s[3] >> 4), kca = clamp(smq(t, SK_E4), 0, 127 << 8), kda = clamp(smq(t, SK_E5), 0, 127 << 8);   /* (Q8) */
-    ec = syn_env(ec0, p[P_FM3_ATK], p[P_FM3_DEC]);
-    ed = syn_env(ed0, p[P_FM4_ATK], p[P_FM4_DEC]);
+    ec = syn_env(ec0, smq(t, SK_CATK), smq(t, SK_CDEC), p[P_FM3_DEC] >= 127);
+    ed = syn_env(ed0, smq(t, SK_DATK), smq(t, SK_DDEC), p[P_FM4_DEC] >= 127);
     v->s[4] = ec;
     /* ... ramped sample by sample across the block (Q16 here, Q5 in SYN_M): a depth that jumped each block made tones
      * 1378 Hz apart, a stepped crunch on every note. The << 5 divides by CTL exactly, so the ramp never jumps */
@@ -631,12 +653,12 @@ static AUDIO_RAM void syn_render(track_t *t, voice_t *v, int32_t *out, uint32_t 
         if (!v->gate)
             fs = 4;
         if (fs == 1) {
-            fe += (int32_t)ENV_LIN[p[P_FE_ATK] & 127];
+            fe += (int32_t)SM_TABL(ENV_LIN, smq(t, SK_FEATK));
             if (fe >= (1 << 24)) { fe = 1 << 24; fs = 2; }
         } else if (fs == 2) {
-            fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, ENV_EXP[p[P_FE_DEC] & 127]) : sus;
+            fe = p[P_FE_DEC] ? fe + mulq16(sus - fe, SM_TAB(ENV_EXP, smq(t, SK_FEDEC))) : sus;
         } else if (fs == 4) {
-            fe -= mulq16(fe, ENV_EXP[p[P_FE_REL] & 127]);
+            fe -= mulq16(fe, SM_TAB(ENV_EXP, smq(t, SK_FEREL)));
         }
         fe = clamp(fe, 0, 1 << 24);
         v->s[2] = fe;

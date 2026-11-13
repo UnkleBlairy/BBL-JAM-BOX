@@ -31,6 +31,7 @@ int main(int argc,char**argv){
     else if(!strncmp(s,"smptest:",8)) { int n; sscanf(s+8,"%d",&n); for(int i=0;i<n;i++){ double f=i<n/2?500:2000, v=32000*sin(6.283185307*f*i/22050.0); int b=0,bd=1<<30; for(int k=0;k<256;k++){int e=abs(SMP_ULAW[k]-(int)v); if(e<bd){bd=e;b=k;}} ((uint8_t*)nor)[SMP_DATA+i]=(uint8_t)b; } smp_tab[0].off=SMP_DATA; smp_tab[0].len=n; smp_tab[0].rate=22050; smp_n=1; }   /* slot 0: half 500 Hz, half 2 kHz at 22 kHz (not uploaded: no table) */
     else if(!strncmp(s,"cc:",3)) { int c,v; sscanf(s+3,"%d,%d",&c,&v); web_midi(0xB0,c,v); run(5); }   /* a CC in, channel 1 */
     else if(!strncmp(s,"mac:",4)) { int m,t,i,v; sscanf(s+4,"%d,%d,%d,%d",&m,&t,&i,&v); perf_mac_t *pm=&pm_mac[m]; pm->trk[pm->n]=(uint8_t)t; pm->id[pm->n]=(uint8_t)i; pm->val[pm->n]=(int16_t)v; pm->n++; }   /* macro m holds track t's id (t 255: a global) at v */
+    else if(!strncmp(s,"pset:",5)) { int t,i,v; sscanf(s+5,"%d,%d,%d",&t,&i,&v); if(t==255) song.g[i]=(int16_t)v; else trk[t].p[i]=(int16_t)v; }   /* set a value, no hand (t 255: a global) */
     else if(!strncmp(s,"pv:",3)) { int t,i; sscanf(s+3,"%d,%d",&t,&i); printf("%d\n", t==255?song.g[i]:trk[t].p[i]); }   /* one value */
     else if(!strncmp(s,"tap:",4)) tap((uint32_t)atoi(s+4));
     else if(!strncmp(s,"ms:",3)) run(atof(s+3));
