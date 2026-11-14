@@ -51,8 +51,30 @@ static uint32_t shed_count;
 
 /* end of a half: all = its ticks, TIMER5 nested in it included -> the render alone in us. The deadline sees
  * both; shed after 2 overloaded halves in a row (out of line: keeps the ISR's render loops as they were) */
+volatile uint32_t audio_peak_pct, audio_shed_n;   /* TEST: shown on the CLOCK page */
+static uint32_t pk_cur, pk_n;
+volatile uint8_t audio_trk_pk[NTRK];                   /* TEST: each track's busiest half of the last second, % */
+static uint8_t trk_pk_cur[NTRK];
 static __attribute__((noinline)) uint32_t shed_check(uint32_t all)
 {
+    uint32_t pct = all * 100u / (SHED_TICKS * 100u / 85u), k;
+    if (pct > pk_cur)
+        pk_cur = pct;
+    for (k = 0; k < NTRK; k++) {
+        uint32_t c = audio_trk_acc[k] * 100u / (SHED_TICKS * 100u / 85u);
+        audio_trk_acc[k] = 0;
+        if (c > trk_pk_cur[k])
+            trk_pk_cur[k] = (uint8_t)(c > 255u ? 255u : c);
+    }
+    if (++pk_n >= FS / HALF_FRAMES) {                  /* each second: the busiest half of it */
+        audio_peak_pct = pk_cur;
+        pk_cur = 0;
+        pk_n = 0;
+        for (k = 0; k < NTRK; k++) {
+            audio_trk_pk[k] = trk_pk_cur[k];
+            trk_pk_cur[k] = 0;
+        }
+    }
     shed_over = (uint8_t)(shed_over << 1 | (all > SHED_TICKS));
     if ((shed_over & 3u) == 3u)
         shed_req = 1;
@@ -72,6 +94,7 @@ static void shed_voice(void)
     if (best) {
         voice_kill(best);
         shed_count++;
+        audio_shed_n++;
         return;
     }
     for (p = 0; p < NPART; p++) {
@@ -89,6 +112,7 @@ static void shed_voice(void)
     if (best) {
         voice_kill(best);
         shed_count++;
+        audio_shed_n++;
     }
 }
 

@@ -456,11 +456,27 @@ static AUDIO_RAM void mix_plain(track_t *t, const int32_t *b, uint32_t n, int32_
     }
     t->peak = pk;
 }
+#ifndef BENCH_PART                                     /* TEST: each track's time in this half (audio.c audio_trk_pk) */
+uint32_t audio_trk_acc[NTRK];
+static uint32_t pt_t0, pt_cur = NTRK;
+static void part_tick(const track_t *t)
+{
+    uint32_t now = fm1_ticks();
+    if (pt_cur < NTRK)
+        audio_trk_acc[pt_cur] += now - pt_t0;
+    pt_cur = t ? (uint32_t)(t - trk) : NTRK;
+    pt_t0 = now;
+}
+#define BENCH_PART(t, k) part_tick(t)
+#endif
 static void mix_part(track_t *t, uint32_t n SM_DECL)
 {
     int32_t *b = SM(b);
 #if FELUCCA_CPU2
     uint32_t nr;
+#endif
+#ifdef BENCH_PART
+    BENCH_PART(t, 0);                                   /* (tools/bench_jam.c: the part's cost) */
 #endif
     mod_begin(t);                                       /* the matrix's per-block values into t->p (mod.c) */
     RAMCALL(sm_track)(t, n);                            /* the knobs as the sound takes them (smooth.c) */
@@ -666,6 +682,9 @@ static void mix_block(int32_t *out, uint32_t n)
 #else
     for (i = 0; i < NPART; i++)                         /* (one core: as 1.6) */
         mix_part(&trk[i], n);
+#endif
+#ifdef BENCH_PART
+    BENCH_PART((track_t *)0, 0);                        /* (the rest: the master's) */
 #endif
     mod_g_begin(n);                                     /* (SIMPLE: the LFOs on the master's: mod.c) */
     gain_ramp(send_d, n, &fxs_cur[0], fxs_gain[0]);     /* (SIMPLE: the FX LFOs' D.SND R.SND) */

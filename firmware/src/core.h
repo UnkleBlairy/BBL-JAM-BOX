@@ -34,8 +34,12 @@
 #define AUDIO_RAM __attribute__((section(".ram_text"), noinline, used))
 #endif
 #define RAMCALL(fn) (*({ __typeof__(&(fn)) volatile f_ = &(fn); f_; }))
-#define NVOICE 8                 /* voices per part, and the budget shared by all parts */
+#define NVOICE 8                 /* voices per part */
+#define NVOICE_ALL 8             /* TEST: the budget shared by all parts (was NVOICE) */
+extern volatile uint32_t audio_peak_pct, audio_shed_n;   /* TEST (audio.c): the busiest half of the last second, overload cuts */
 #define NPART 6                  /* synth parts: tracks 1..6 */
+extern uint32_t audio_trk_acc[NPART];
+extern volatile uint8_t audio_trk_pk[NPART];   /* TEST: each track's busiest half, % (shown on MIX) */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
 #define NSTEP 64
 #define HALF_FRAMES 128          /* I2S half buffer: 2.9 ms at 44.1 kHz (a key waits 0..1 half, then plays 1 half later) */

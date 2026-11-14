@@ -46,8 +46,9 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - Big or unclear requests (new pages, new sound engines, anything that could
   break the sound): give a 2–3 sentence plan first and wait for a yes.
 - If a build fails, fix it yourself first. Only ask the user if you're stuck.
-- Tests: the user only presses buttons, plays, flashes and listens. Claude does every measurement and
-  number itself (read from the plugged-in device over USB, or host tools). Never ask the user to read numbers off the screen.
+- Tests: Claude checks everything itself (the plugged-in device over USB, host tools). Don't ask the user to
+  test, listen or read numbers; they'll say when they want to. Keep the technical detail out: say what sounds or
+  works better, and when a build is ready to flash.
 - After each change that works, commit with a short plain message
   (e.g. "fade label").
 - Never use `git stash`, never delete the user's files, never rewrite history.
