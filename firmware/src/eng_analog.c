@@ -173,7 +173,7 @@ static void an_env(an_env_t *e, int64_t pk, int64_t dec, int64_t at)
     e->d = e->d2 = an_dec(an_log2(pk) + 870824, an_samples(dec));       /* (log2 of pk / 0.0001) */
 }
 /* the next sample of an envelope (Q28) */
-static inline uint32_t an_env_tick(an_env_t *e)
+static inline __attribute__((always_inline)) uint32_t an_env_tick(an_env_t *e)
 {
     uint32_t v = e->v;
     if (!v)
@@ -202,7 +202,7 @@ static void an_sweep(an_swp_t *s, int64_t r, int64_t sec)
     s->f = (uint32_t)(clamp((int32_t)(r >> 4), 1 << 12, 7 << 12) << 16);   /* (r <= 7: Q28 in 32 bits) */
     s->d = an_dec(an_log2(r), s->n);
 }
-static inline uint32_t an_sweep_tick(an_swp_t *s)
+static inline __attribute__((always_inline)) uint32_t an_sweep_tick(an_swp_t *s)
 {
     uint32_t f = s->f;
     if (s->n) {
@@ -243,28 +243,28 @@ static void an_svf_set(an_svf_t *f, int64_t hz, int32_t k)
     f->c1 = (int32_t)((2 * (((int64_t)1 << 30) - g2) * r) >> 30);                 /* -a1, -a2 */
     f->c2 = (int32_t)(-(((((int64_t)1 << 30) - kg + g2) * r) >> 30));
 }
-static inline int32_t an_bq(an_svf_t *f, int32_t b, int32_t xs)
+static inline __attribute__((always_inline)) int32_t an_bq(an_svf_t *f, int32_t b, int32_t xs)
 {
     int32_t y = (int32_t)(((int64_t)b * xs + (int64_t)f->c1 * f->y1 + (int64_t)f->c2 * f->y2) >> 29);
     f->y2 = f->y1;
     f->y1 = y;
     return y;
 }
-static inline int32_t an_lp(an_svf_t *f, int32_t x)
+static inline __attribute__((always_inline)) int32_t an_lp(an_svf_t *f, int32_t x)
 {
     int32_t xs = x + 2 * f->x1 + f->x2;
     f->x2 = f->x1;
     f->x1 = x;
     return an_bq(f, f->bl, xs);
 }
-static inline int32_t an_hp(an_svf_t *f, int32_t x)
+static inline __attribute__((always_inline)) int32_t an_hp(an_svf_t *f, int32_t x)
 {
     int32_t xs = x - 2 * f->x1 + f->x2;
     f->x2 = f->x1;
     f->x1 = x;
     return an_bq(f, f->bh, xs);
 }
-static inline int32_t an_bp(an_svf_t *f, int32_t x)                 /* 0 dB at the centre */
+static inline __attribute__((always_inline)) int32_t an_bp(an_svf_t *f, int32_t x)                 /* 0 dB at the centre */
 {
     int32_t xs = x - f->x2;
     f->x2 = f->x1;
@@ -286,7 +286,7 @@ static inline int32_t an_tanh(int32_t u)                 /* tanh(u / 32768) * 32
 }
 /* the same at Q15 << AN_SH, in and out (the hit's samples): between the table's points a straight line, finely, so a
  * quiet tail through the shaper keeps every bit */
-static inline int32_t an_tanh_w(int32_t u)
+static inline __attribute__((always_inline)) int32_t an_tanh_w(int32_t u)
 {
     int32_t a = u < 0 ? -u : u, i = a >> (12 + AN_SH), y;
     y = i >= 64 ? 32767 << AN_SH : (AN_TANH[i] << AN_SH) + (int32_t)(((int64_t)(AN_TANH[i + 1] - AN_TANH[i]) * (a & ((4096 << AN_SH) - 1))) >> 12);
@@ -314,7 +314,7 @@ typedef struct {
 static an_v_t an_v[NTRK][2] __attribute__((section(".pool")));   /* (a track plays one, the other fading out) */
 static struct { int32_t rng; } an_t[NTRK];
 
-static inline int32_t an_noise(int32_t *s) { return (int32_t)noise32(s) >> (16 - AN_SH); }   /* -1..1, Q15 << AN_SH */
+static inline __attribute__((always_inline)) int32_t an_noise(int32_t *s) { return (int32_t)noise32(s) >> (16 - AN_SH); }   /* -1..1, Q15 << AN_SH */
 
 static an_v_t *an_of(track_t *t, voice_t *v)
 {
@@ -526,7 +526,7 @@ static int analog_done(track_t *t, voice_t *v)
 }
 
 /* the prototype's CLAP envelope: each burst 1 -> 0.05 over 80 % of it, held, then 1 again; the last to 0.0001 */
-static inline uint32_t an_clap_env(an_v_t *h)
+static inline __attribute__((always_inline)) uint32_t an_clap_env(an_v_t *h)
 {
     uint32_t v = h->e[0].v;
     if (!v)
@@ -615,39 +615,19 @@ static __attribute__((noinline)) void analog_live(track_t *t, an_v_t *h)
     }
 }
 
-static inline int32_t an_g(int32_t s, uint32_t e) { return (int32_t)(((int64_t)s * e) >> 28); }   /* s x env (Q28), every bit */
-static inline int32_t an_sq(uint32_t ph) { return ((int32_t)ph >> 31) | 1; }   /* a square, -1 / +1 */
+static inline __attribute__((always_inline)) int32_t an_g(int32_t s, uint32_t e) { return (int32_t)(((int64_t)s * e) >> 28); }   /* s x env (Q28), every bit */
+static inline __attribute__((always_inline)) int32_t an_sq(uint32_t ph) { return ((int32_t)ph >> 31) | 1; }   /* a square, -1 / +1 */
 
-static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+/* the block's sample loops run from RAM (AUDIO_RAM): from flash an 808 cost ~3-4x an FM SYN voice (2026-11-14, the
+ * Elite's per-track peaks). The setup sums (analog_live, the CRUSH step, the pitch) stay in flash: an_run gets them */
+typedef struct { uint32_t inc[6], q, qi, cr, k; int32_t gain, kk, ninv, trim; } an_blk_t;
+static AUDIO_RAM void an_run(track_t *t, voice_t *v, an_v_t *restrict h, int32_t *restrict out, uint32_t n, const vmod_t *m,
+                             const an_blk_t *c)       /* (h: the caller's copy of the hit, so out[] can't alias it) */
 {
-    an_v_t *hp = an_of(t, v), hv, *h = &hv;           /* (the block on a copy: out[] can't alias it, it stays in registers) */
-    const int16_t *p = t->p;
-    uint32_t i, k, inc[6], q, qi, cr;
-    int32_t gain, kk, ninv, velg = v->vel * 258, trim, d_[CTL], dc;
-    int64_t g, dr, pr;
-    if (!hp)
-        return;
-    analog_live(t, hp);                               /* (a knob moved: the sounding hit follows) */
-    hv = *hp;
-    trim = (VOICE_FS * AN_TRIM[h->mach % AN_N]) >> 12;  /* (after the copy: before it, h is the last hit rendered) */
-    /* the track chain for this block (applyFx): CRUSH, DRIVE, LEVEL */
-    g = an_xq(smq(t, SK_LN1));                          /* (smooth.c: Q8, gliding at the pace turned) */
-    dr = an_xq(smq(t, SK_E6));
-    kk = (int32_t)((AQ(1.0) + dr * 3) >> 4);                        /* the shaper's drive, Q12 (1 .. 4) */
-    ninv = (int32_t)((32767u << 14) / (uint32_t)an_tanh(kk << 3));    /* 1 / tanh(k), Q14 */
-    gain = (int32_t)((an_xq(smq(t, SK_LN0)) * AQ(1.1)) >> 17);               /* LEVEL x 1.1, Q15 */
-    cr = g > 0;
-    if (cr && h->gk != (int32_t)g) {                  /* (when it moved) the step is for after AN_TRIM, so quiet machines crush alike */
-        uint32_t st = ((uint32_t)an_exp2(g * CRUSH_BITS) / AN_TRIM[h->mach % AN_N]) << 12;   /* (32-bit: no 64-bit divide here) */
-        h->gk = (int32_t)g;
-        h->gq = st < 65536u ? 65536u : st;
-        h->gqi = 0xFFFFFFFFu / h->gq;
-    }
-    q = h->gq;
-    qi = h->gqi;
-    pr = an_exp2(((m->pitch16 - h->pitch16) << 16) / 192);    /* the pitch moved since the hit (LFO, bend) */
+    uint32_t i, k, q = c->q, qi = c->qi, cr = c->cr, inc[6];
+    int32_t gain = c->gain, kk = c->kk, ninv = c->ninv, velg = v->vel * 258, trim = c->trim, d_[CTL], dc;
     for (k = 0; k < 6u; k++)
-        inc[k] = (uint32_t)(((uint64_t)h->inc[k] * (uint64_t)pr) >> 16);
+        inc[k] = c->inc[k];
     for (i = 0; i < n; i++) {
         int32_t s = 0, x, y;
         {
@@ -736,13 +716,13 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     }
     /* the filter, then the rest. Filtering, AN_TRIM goes before it (so quiet machines ring and growl alike): what's kept for a
      * restart stays as before the trim */
-    k = (uint32_t)AN_TRIM[h->mach % AN_N];
+    k = c->k;
     dc = h->dc;
     {
 #if FLT_SH != AN_SH
 #error "the FILTER page's filter takes the hit's scale as it is"
 #endif
-        if (RAMCALL(flt_run)(t, v, d_, n, m, p[P_FTYPE], (int32_t)k)) {
+        if (flt_run(t, v, d_, n, m, t->p[P_FTYPE], (int32_t)k)) {
             trim = VOICE_FS;
             dc = (int32_t)(((int64_t)dc * (int32_t)k) >> 12);
         } else {
@@ -762,7 +742,40 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         int32_t kd = (int32_t)(k >> 4), qd = h->last / kd;
         h->last = qd * 256 + ((h->last - qd * kd) * 256) / kd;
     }
-    *hp = hv;
+}
+
+static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    an_v_t *h = an_of(t, v), hv;
+    an_blk_t c;
+    uint32_t k;
+    int64_t g, dr, pr;
+    if (!h)
+        return;
+    analog_live(t, h);                                /* (a knob moved: the sounding hit follows) */
+    c.k = (uint32_t)AN_TRIM[h->mach % AN_N];
+    c.trim = (int32_t)((VOICE_FS * c.k) >> 12);
+    /* the track chain for this block (applyFx): CRUSH, DRIVE, LEVEL */
+    g = an_xq(smq(t, SK_LN1));                          /* (smooth.c: Q8, gliding at the pace turned) */
+    dr = an_xq(smq(t, SK_E6));
+    c.kk = (int32_t)((AQ(1.0) + dr * 3) >> 4);                      /* the shaper's drive, Q12 (1 .. 4) */
+    c.ninv = (int32_t)((32767u << 14) / (uint32_t)an_tanh(c.kk << 3));    /* 1 / tanh(k), Q14 */
+    c.gain = (int32_t)((an_xq(smq(t, SK_LN0)) * AQ(1.1)) >> 17);             /* LEVEL x 1.1, Q15 */
+    c.cr = g > 0;
+    if (c.cr && h->gk != (int32_t)g) {                /* (when it moved) the step is for after AN_TRIM, so quiet machines crush alike */
+        uint32_t st = ((uint32_t)an_exp2(g * CRUSH_BITS) / AN_TRIM[h->mach % AN_N]) << 12;   /* (32-bit: no 64-bit divide here) */
+        h->gk = (int32_t)g;
+        h->gq = st < 65536u ? 65536u : st;
+        h->gqi = 0xFFFFFFFFu / h->gq;
+    }
+    c.q = h->gq;
+    c.qi = h->gqi;
+    pr = an_exp2(((m->pitch16 - h->pitch16) << 16) / 192);    /* the pitch moved since the hit (LFO, bend) */
+    for (k = 0; k < 6u; k++)
+        c.inc[k] = (uint32_t)(((uint64_t)h->inc[k] * (uint64_t)pr) >> 16);
+    hv = *h;                                          /* (the block on a copy, in a memcpy the RAM code can't call) */
+    RAMCALL(an_run)(t, v, &hv, out, n, m, &c);
+    *h = hv;
 }
 
 static const param_desc_t *analog_desc(const track_t *t, uint32_t k)
