@@ -92,7 +92,7 @@ static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN",
                                      "F.DEC", "F.SUS", "F.REL", "C.MIX", "CTUNE", "CFDBK", "CDAMP", "DJ",
                                      "LEVEL", "CRUSH", "GATE",   /* (5 letters fit) (ANALOG's LEVEL and CRUSH, SAMPLER's GATE) */
                                      "TYPE", "WAVE", "PHASE", "L.FAD", "SYNC", "L.TRG", "POL", "VOL",   /* (they step) */
-                                     "C.ATK", "C.DEC", "D.ATK", "D.DEC", "FB", "DTUN", "SMEAR"};   /* (FM SYN's) */
+                                     "C.ATK", "C.DEC", "D.ATK", "D.DEC", "FB", "DTUN", "SMEAR", "NOIS"};   /* (NOIS: FM HH / CYM) */   /* (FM SYN's) */
 static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL", "GRAIN", "PHYS",
                                              "DRUM", "NOISE", "FM6",
 };
@@ -290,6 +290,7 @@ static const param_desc_t GP[G_COUNT] = {
 
 static const param_desc_t AD_SUS = {"-", F_INT, 0, 127, 90, 0, 0}, AD_REL = {"-", F_INT, 0, 127, 60, 0, 0};
 static const param_desc_t AD_NONE = {"-", F_INT, 0, 127, 0, 0, 0};
+static const param_desc_t FM_NOIS = {"NOIS", F_PCT, 0, 127, 127, 0, 0};   /* FM HH / CYM: the noise under the metal (P_LN3) */
 /* SIMPLE: lane ids that are a knob of track t's engine: LEVEL (P_LN0) ANALOG's and SAMPLER's, AGE (P_LN1) ANALOG's,
  * GATE (P_LN2) SAMPLER's */
 /* SIMPLE: every track's filter is MONO's (eng_digital.c mono_filter), its TYPE a blend. This: MONO and FM SYN, TYPE in P_LN1;
@@ -317,6 +318,8 @@ static const param_desc_t *track_desc(const track_t *t, uint32_t id)
         return &MONO_TYPE;                            /* (the others: the same filter, the blend in P_FTYPE) */
     if (FELUCCA_SIMPLE && id == P_LN1 && flt_blend(t))
         return &MONO_TYPE;                            /* (MONO's and FM SYN's filter TYPE) */
+    if (FELUCCA_SIMPLE && id == P_LN3)                /* (FM HH / CYM's NOIS; the old DRUM lane elsewhere: no knob) */
+        return eng_idx(t->eng_req) == ENGI_DIGITAL && (t->p[P_E7] % 6 == 3 || t->p[P_E7] % 6 == 4) ? &FM_NOIS : &AD_NONE;
     if (FELUCCA_SIMPLE && id >= P_LN0 && id <= P_LN2 && !ln_on(t, id))
         return &AD_NONE;                              /* (LEVEL: ANALOG's and SAMPLER's, AGE ANALOG's, GATE SAMPLER's) */
     if (FELUCCA_SIMPLE && id == P_LN0 && eng_idx(t->eng_req) == ENGI_MONO)
@@ -359,7 +362,7 @@ static const uint8_t DTIME_ORDER[13] = {9, 8, 7, 6, 12, 0, 10, 1, 11, 4, 2, 5, 3
 /* SIMPLE: the LFO DEST knob's order: the knobs as their pages show them, left to right (OSC 1, OSC 2, AGE / GATE,
  * FILTER, FILTER ENV, ENV, ENV DEST, LFO, LFO DEST, DELAY, VERB, COMB, DJ), then PITCH and AMP. Left out: PAN SHP
  * DEPTH VEL TIME, E8 (MACH) and DIST CHO (a sound saved with one keeps it). The stored values (mod.c MD_*) stay */
-static const uint8_t MDST_ORDER[] = {0, 12, 13, 14, 15, 16, 17, 18, 62, 63, 64, 65, 66, 67, 51, 52, 53, 6, 2, 40, 41, 42, 43, 44, 45, 23, 24, 25,
+static const uint8_t MDST_ORDER[] = {0, 12, 13, 14, 15, 16, 17, 18, 69, 62, 63, 64, 65, 66, 67, 51, 52, 53, 6, 2, 40, 41, 42, 43, 44, 45, 23, 24, 25,
                                      26, 61, 5, 10, 8, 34, 35, 36, 9, 37, 38, 39, 68, 46, 47, 48,
                                      49, 50, 1, 4};   /* (the old ENV DEST / LFO DEST depths 27..33 and VIB: off their pages) */
 static int32_t mdst_rank(int32_t v)               /* v's place in MDST_ORDER (one left out: OFF's) */
@@ -384,6 +387,8 @@ static int mdst_live(const track_t *t, int32_t v)
         return 0;                                   /* (an 808's DEC is its own knob, E1.. above) */
     if (v >= 12 && v <= 18)                         /* E1..E7 */
         return track_desc(t, P_E0 + (uint32_t)v - 12u)->label[0] != '-';
+    if (v == 69)                                    /* NOIS: FM HH / CYM's (P_LN3) */
+        return track_desc(t, P_LN3)->label[0] != '-';
     if (v >= 51 && v <= 53)                         /* LEVEL / SAT, AGE / TYPE, GATE */
         return track_desc(t, P_LN0 + (uint32_t)v - 51u)->label[0] != '-';
     if (v >= 62 && v <= 67)
@@ -582,9 +587,9 @@ static const uint8_t OSC_KNOB[][16] = {
     {E(0), E(2), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8CLP */
     {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8COW */
     {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8HH */
-    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMHH */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), P_LN3, X, X, X, X, X, X, X, X}, /* FMHH */
     {E(0), E(3), E(4), E(5), X, E(6), P_LN1, P_LN0, X, X, X, X, X, X, X, X}, /* 8CYM */
-    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMCYM */
+    {E(0), E(1), E(2), E(3), E(4), E(5), E(6), P_LN3, X, X, X, X, X, X, X, X}, /* FMCYM */
     {E(0), E(1), E(2), E(3), E(4), E(5), E(6), X, X, X, X, X, X, X, X, X}, /* FMPRC */
     {P_TRANS, E(0), E(1), E(6), E(2), P_FM3_ATK, P_FM3_DEC, E(4), E(3), P_FM4_ATK, P_FM4_DEC, E(5), P_FM3_LEVEL, P_FM4_LEVEL, X, X}, /* FMSYN */
     {P_TRANS, E(0), E(1), E(6), E(3), E(2), E(4), E(5), P_LN0, X, X, X, X, X, X, X}, /* MONO */

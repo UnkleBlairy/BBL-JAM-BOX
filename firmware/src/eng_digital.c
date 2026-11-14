@@ -46,7 +46,7 @@ static const preset_t DIGITAL_PRESETS[] = {
     {"FUNK KEY", {-8, 8, 24, 40, 90, 25, 20, 0}, {0, 45, 30, 30}, 0, 0, FX(0, 0, 0, 0), PAT(6)},
     /* the FM drum machines (E7 = MACH): E4..E6 are their macros (eng_digital.c MACH_D) */
     {"BD", {-27, 64, 0, 0, 1, 0, 0, 1}, {0, 110, 0, 40}, 0, 0, FX(0, 0, 0, 0), PAT(0)},   /* TUNE PNCH CLIK FM RATIO FOLD CRSH */
-    {"SD", {-24, 70, 71, 16, 35, 0, 0, 2}, {0, 84, 0, 40}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
+    {"SD", {-16, 100, 92, 16, 45, 10, 0, 2}, {0, 74, 0, 40}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
     {"CH", {-44, 95, 90, 29, 103, 0, 0, 3}, {0, 58, 0, 30}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
     {"OH", {-44, 95, 90, 29, 103, 0, 0, 3}, {0, 95, 0, 60}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
     {"CYM", {0, 117, 70, 42, 47, 0, 0, 4}, {0, 108, 0, 70}, 0, 0, FX(0, 0, 0, 0), PAT(0)},
@@ -139,7 +139,7 @@ static void digital_note_on(track_t *t, voice_t *v)
     }
     if (t->p[P_E7] > 0) {        /* a drum machine: s[6] its noise, s[7] its fast sweep envelope */
         v->s[6] = (int32_t)(0x2545F491u ^ (vi * 0x9E3779B9u));
-        v->s[7] = 1 << 24;
+        v->s[7] = t->p[P_E7] == 3 || t->p[P_E7] == 4 ? 0 : 1 << 24;   /* (HH / CYM: their metal's high-pass state) */
         if (t->p[P_E7] == 1)
             v->ph[0] = (uint32_t)LAB(6, 0) << 24;            /* BD: the sine's start phase (0 = a rising zero crossing) */
         else if (t->p[P_E7] == 2)
@@ -192,7 +192,7 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
     int32_t me, idx, fb = p[P_E6], fb1, fb2;                 /* fb1, fb2: op 4 feedback history */
     uint32_t ph0, ph1, ph2, ph4;
     uint32_t mach = FELUCCA_SIMPLE ? (uint32_t)p[P_E7] % 6u : 0u, mi0 = 0, mi1 = 0, mi2 = 0;   /* 0 = SYN, 1 BD 2 SD 3 HH 4 CYM 5 PERC */
-    int32_t mT = 32767, mA = 0, mB = 0, mC = 0, mD = 0, mE = 0, mF = 0, mG = 0, mH = 0, mR = 1, mHold = 0;
+    int32_t mT = 32767, mA = 0, mB = 0, mC = 0, mD = 0, mE = 0, mF = 0, mG = 0, mH = 0, mR = 1, mHold = 0, mN = 32767;
     int32_t drive = 32768 + smq(t, SK_DRV) * 2, drv = smq(t, SK_DRV), d_[CTL];   /* (smooth.c: Q8) */
     /* modulator envelope: decays (MODDEC) towards 25 %, per block */
     if (!mach)
@@ -218,7 +218,7 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
             int32_t w = q4 >> 8, f = q4 & 255, s0 = clamp(LAB(11, 44) + ((w * LAB(26, 98)) >> 8), 0, 127);   /* (as it was at each */
             int32_t s1 = clamp(LAB(11, 44) + (((w + 1) * LAB(26, 98)) >> 8), 0, 127);                        /* whole value) */
             sw -= mulq16(sw, SM_TAB(ENV_EXP, (s0 << 8) + (s1 - s0) * f));
-        } else {
+        } else if (mach != 3u && mach != 4u) {                      /* (HH / CYM: ph4 is their metal's high-pass state) */
             sw -= mulq16(sw, ENV_EXP[mach == 1u ? LAB(8, 86) : 44]);
         }
         v->s[4] = en;
@@ -249,7 +249,8 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
             mD = LAB(34, 1500) + ((q2 * LAB(35, 200)) >> 8);
             mE = LAB(43, mach == 3u ? 3 : 0);                            /* the fixed FM of osc 2 (a hat 3, a cymbal 0) */
             mT = 32767 - mulq15(32767 - mA, clamp(LAB(41, 0) * 258, 0, 32767));
-        } else {                                                     /* PERC: TUNE RATIO IDX IDEC | SWP FOLD CRSH */
+            mN = clamp(p[P_LN3], 0, 127) * 258;                       /* NOIS (P_LN3, 127 = the noise as it always was) */
+        } else {                                                     /* PERC: TUNE RATIO FM FMDEC | SWP FOLD CRSH */
             mi0 = fm_ratio_inc(bi, 256 + ((mB * q4) >> 20));
             mi1 = fm_ratio_inc(bi, fm_rq(a1));
             mC = (q2 * mA) >> 15;                                       /* (Q8) */
@@ -274,9 +275,19 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
                 ph1 += mi1;
             } else if (mach <= 4u) {
                 int32_t sq = ((ph0 >> 31) ^ ((ph1 + digital_mod(sine_i(ph0), mE)) >> 31) ^ (LAB(37, 1) ? (ph2 >> 31) : 0) ^ ((ph0 * (uint32_t)LAB(38, mach == 3u ? 1 : 5)) >> 31)) ? LAB(31, mach == 3u ? 26125 : 16000) : -LAB(31, mach == 3u ? 26125 : 16000);
-                int32_t mx = mulq15(LAB(41, 0) ? mulq15(sq, mT) : sq, mC) + mulq15(nz, 32767 - (mC >> LAB(33, 1)));
+                int32_t mm = mulq15(LAB(41, 0) ? mulq15(sq, mT) : sq, mC), mn = mulq15(nz, 32767 - (mC >> LAB(33, 1))), mx, mh;
+                if (mN < 32766)
+                    mn = mulq15(mn, mN);
+                mx = mm + mn;
                 fb1 += mulq15(mx - fb1, mD);
                 s = (mx - fb1) * LAB(39, 2);
+                mh = (int32_t)ph4;                                   /* the metal alone, high-passed the same way (FOLD's) */
+                mh += mulq15(mm - mh, mD);
+                ph4 = (uint32_t)mh;
+                if (mF) {                                            /* FOLD folds the metal only (folded noise is just noise) */
+                    int32_t sm = (mm - mh) * LAB(39, 2);
+                    s = s - sm + sine_i((uint32_t)((sm * mF) >> 9) << 16);
+                }
                 ph0 += mi0;
                 ph1 += mi1;
                 ph2 += mi2;
@@ -285,7 +296,7 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
                 ph0 += mi0;
                 ph1 += mi1;
             }
-            if (mF)
+            if (mF && mach != 3u && mach != 4u)
                 s = sine_i((uint32_t)((s * mF) >> 9) << 16);
             if (mR > 1) {
                 if ((i % (uint32_t)mR) == 0)
@@ -734,7 +745,7 @@ static const param_desc_t MACH_D[5][7] = {
     {MD_T, MD_X("NOIS"), MD_X("NDEC"), MD("O2", F_INT, 0, 127, 16), MD("SWP", F_PCT, 0, 127, 35), MD("FOLD", F_PCT, 0, 127, 0), MD("CRSH", F_PCT, 0, 127, 0)},
     {MD_T, MD_X("METL"), MD_X("TONE"), MD("R2", F_INT, 0, 127, 29), MD("R3", F_INT, 0, 127, 103), MD("FOLD", F_PCT, 0, 127, 0), MD("CRSH", F_PCT, 0, 127, 0)},
     {MD_T, MD_X("METL"), MD_X("TONE"), MD("R2", F_INT, 0, 127, 42), MD("R3", F_INT, 0, 127, 47), MD("FOLD", F_PCT, 0, 127, 0), MD("CRSH", F_PCT, 0, 127, 0)},
-    {MD_T, MD("RATO", F_INT, 0, 127, 8), MD_X("IDX"), MD_X("IDEC"), MD("SWP", F_PCT, 0, 127, 60), MD("FOLD", F_PCT, 0, 127, 60), MD("CRSH", F_PCT, 0, 127, 0)},
+    {MD_T, MD("RATO", F_INT, 0, 127, 8), MD_X("FM"), MD_X("FMDEC"), MD("SWP", F_PCT, 0, 127, 60), MD("FOLD", F_PCT, 0, 127, 60), MD("CRSH", F_PCT, 0, 127, 0)},
 };
 static const param_desc_t *digital_desc(const track_t *t, uint32_t k)
 {

@@ -697,7 +697,7 @@ static uint32_t tm_md(const page_t *pg, uint32_t k)
 /* the DEST's name (the knob's own for the machine's E1..E7) */
 static const char *tm_name(const track_t *t, uint32_t d)
 {
-    if (d >= MD_X0 && d < MD_N && MDX[d - MD_X0] >= P_LN0 && MDX[d - MD_X0] <= P_LN2)
+    if (d >= MD_X0 && d < MD_N && MDX[d - MD_X0] >= P_LN0 && MDX[d - MD_X0] <= P_LN3)
         return track_desc(t, MDX[d - MD_X0])->label;   /* (the lanes: the engine's names, MONO's SAT and TYPE) */
     return MD_ENGINE(d) ? track_desc(t, P_E0 + d - MD_E1)->label : N_MDST[d % MD_N];
 }
@@ -800,19 +800,36 @@ static void pm_rl_snap(uint32_t tr, uint32_t id)         /* a macro takes a para
             return;
         }
 }
+/* PITCH or ALL's PITCH: its place in mod.c pit_xf / pit_rl (between semitones), else -1 */
+static int pit_k(uint32_t tr, uint32_t id)
+{
+    return tr < NTRK ? (id == P_TRANS ? (int)tr : -1) : tr == PM_G && id == G_A_PIT ? (int)NTRK : -1;
+}
 static void pm_rl_step(void)
 {
     uint32_t i, el = fm1_ms - pm_rl.t0;
-    if (!pm_rl.n)
+    uint8_t q[NTRK + 1] = {0};
+    if (!pm_rl.n) {
+        for (i = 0; i <= NTRK; i++)
+            pit_rl[i] = 0;
         return;
+    }
     for (i = 0; i < pm_rl.n; i++) {
         int16_t *vp = pm_ptr(pm_rl.trk[i], pm_rl.id[i]), v = (int16_t)(el >= pm_rl.dur ? pm_rl.to[i]
             : pm_rl.from[i] + (int32_t)(((int32_t)pm_rl.to[i] - pm_rl.from[i]) * (int32_t)(el * 1024u / pm_rl.dur) >> 10));
+        int k = pit_k(pm_rl.trk[i], pm_rl.id[i]);
+        if (k >= 0 && el < pm_rl.dur) {                  /* (pitch: between semitones too) */
+            int32_t v8 = pm_rl.from[i] * 256 + ((((int32_t)pm_rl.to[i] - pm_rl.from[i]) * (int32_t)(el * 1024u / pm_rl.dur)) >> 2);
+            v = (int16_t)(v8 >> 8);
+            q[k] = (uint8_t)(v8 & 255);
+        }
         if (*vp != v) {
             sm_turn(vp);                                 /* (smooth.c: the glide back, smooth) */
             *vp = v;
         }
     }
+    for (i = 0; i <= NTRK; i++)
+        pit_rl[i] = q[i];
     if (el >= pm_rl.dur)
         pm_rl.n = 0;
 }
@@ -1168,9 +1185,10 @@ static void xf_poll(void)
         }
     }
     u = xf.u >> 8;
+    uint8_t q[NTRK + 1] = {0};
     for (i = 0; i < xf.n; i++) {
         uint32_t tr = xf.trk[i], id = xf.id[i], g, gl = 0;
-        int32_t va, vb, v;
+        int32_t va, vb, v, v8, pk = pit_k(tr, id);
         int16_t *vp = pm_ptr(tr, id);
         if (pm_bfind(tr, id) >= 0)                       /* a held macro has it */
             continue;
@@ -1181,11 +1199,14 @@ static void xf_poll(void)
         va = xf_end(ma, tr, id, xf.base[i]);
         vb = xf_end(mb, tr, id, xf.base[i]);
         v = va + (((vb - va) * u + 512) >> 10);
+        v8 = va * 256 + (((vb - va) * u) >> 2);         /* (Q8: pitch keeps what's between semitones) */
 #if BOARD_SMK37
         for (g = 0; g < 4u; g++) {                       /* each fader up adds its macro's move, from the base */
             int j = mf[g] ? pm_find(mf[g], tr, id) : -1;
-            if (j >= 0)
+            if (j >= 0) {
                 v += ((mf[g]->val[j] - xf.base[i]) * (xf_fu[g] >> 8) + 512) >> 10;
+                v8 += ((mf[g]->val[j] - xf.base[i]) * (xf_fu[g] >> 8)) >> 2;
+            }
         }
         if (tr == PM_G)
             v = clamp(v, GP[id].min, GP[id].max);
@@ -1195,11 +1216,19 @@ static void xf_poll(void)
                 v = clamp(v, d->min, d->max);
         }
 #endif
+        if (pk >= 0) {                                   /* PITCH: the semitone below, and how far past it */
+            const param_desc_t *d = tr == PM_G ? &GP[id] : param_desc_of(eng_idx(trk[tr].eng_req), id);
+            v8 = clamp(v8, d->min * 256, d->max * 256);
+            v = v8 >> 8;
+            q[pk] = (uint8_t)(v8 & 255);
+        }
         if (*vp != v) {
             sm_turn(vp);                                 /* (smooth.c: at the fader's pace) */
             *vp = (int16_t)v;
         }
     }
+    for (i = 0; i <= NTRK; i++)
+        pit_xf[i] = q[i];
 }
 /* the globals a macro can hold: the tempo and swing, the delay and the reverb, the master DJ filter and comb, AMP and the
  * FX LFOs (not the clock mode, MIDI's routing) */
@@ -1633,6 +1662,7 @@ static void machine_defaults_p(const track_t *t, int16_t *p)   /* (into p: t's v
     for (i = 0; i < 7u; i++)
         p[P_E0 + i] = (int16_t)pr->e[i];
     p[P_TRANS] = 0;                                   /* PITCH (SYN, SAMPLE): in tune */
+    p[P_LN3] = 127;                                   /* FM HH / CYM's NOIS: all of it (the old lane's level elsewhere) */
     p[P_ATK] = pr->env[0];
     p[P_DEC] = pr->env[1];
     p[P_SUS] = pr->env[2];

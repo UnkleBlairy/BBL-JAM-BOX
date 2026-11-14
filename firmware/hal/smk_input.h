@@ -532,8 +532,9 @@ static void fm1__frame(void)
 #define SMK_PAD_ON 24u            /* above the baseline: a hit starts */
 #define SMK_PAD_OFF 12u           /* below base + this: released */
 #define SMK_PAD_PEAKN 3u          /* samples (2.4 ms apart) for the peak */
-#define SMK_PAD_LOWN 4u           /* samples below OFF in a row: released (~10 ms) */
-#define SMK_PAD_DEAD 16u          /* samples after a release no new hit starts (~40 ms: a finger's bounce) */
+#define SMK_PAD_LOWN 8u           /* samples below OFF in a row: released (~19 ms; 4 let a hit's own dip end it) */
+#define SMK_PAD_DEAD 24u          /* samples after a release no new hit starts (~58 ms: a finger's bounce) */
+#define SMK_PAD_REARM 64u         /* .. and until ~150 ms after it a new hit must go twice as far (Blair: double hits) */
 
 static void smk__padq(uint32_t pad, uint32_t vel)     /* a pad hit (vel) or release (0): its white key */
 {
@@ -590,9 +591,10 @@ static void smk__pad(uint32_t p, uint32_t raw)
     uint32_t base = fm1_in.pad_base[p], st = fm1_in.pad_st[p];
     fm1_in.pad_raw[p] = (uint16_t)raw;
     if (st == 0u) {
-        if (fm1_in.pad_low[p])
-            fm1_in.pad_low[p]--;                            /* (just let go: a bounce isn't a new hit) */
-        if (raw > base + SMK_PAD_ON && !fm1_in.pad_low[p]) {
+        uint32_t lo = fm1_in.pad_low[p];                    /* (just let go: a bounce isn't a new hit) */
+        if (lo)
+            fm1_in.pad_low[p] = (uint8_t)(lo - 1u);
+        if (raw > base + (lo ? 2u * SMK_PAD_ON : SMK_PAD_ON) && lo <= SMK_PAD_REARM - SMK_PAD_DEAD) {
             fm1_in.pad_st[p] = 1;
             fm1_in.pad_peak[p] = (uint16_t)raw;
         } else if (base > raw) {
@@ -619,7 +621,7 @@ static void smk__pad(uint32_t p, uint32_t raw)
     if (raw < base + SMK_PAD_OFF) {
         if (++fm1_in.pad_low[p] >= SMK_PAD_LOWN) {
             fm1_in.pad_st[p] = 0;
-            fm1_in.pad_low[p] = SMK_PAD_DEAD;
+            fm1_in.pad_low[p] = SMK_PAD_REARM;
             fm1_in.pad_press[p] = 0;
             smk__padq(p, 0);
         }

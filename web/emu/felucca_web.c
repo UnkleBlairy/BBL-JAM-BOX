@@ -266,6 +266,9 @@ static uint8_t fm1_c1_on, fm1_c1_gave_up;
 static void fm1_cpu1_halt(void) {}
 static int fm1_cpu1_start(void) { return -1; }
 static void fm1_guard_pc_open(void) {}
+static void fm1_supply_stock(void) {}                /* (hal/fm1_sys.h: the chip's supply; none here) */
+static uint32_t fm1_vdc14(void) { return 0; }
+static uint32_t fm1_sysvdd(void) { return 0; }
 #endif
 #if FELUCCA_CDC
 static void cdc_task(void) {}

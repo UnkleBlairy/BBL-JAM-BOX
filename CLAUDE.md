@@ -257,6 +257,10 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   wobbles into HOLD. Names are 5 letters at most (that's what fits).
 - Drum tracks (BD SD HH CYM PERC) play one voice: a new hit takes over the
   sounding one (in place, no click) and any other fades (voice.c trk_note_on).
+- FM HH / CYM (Blair, 2026-11-14): OSC 2 KNOB 4 = NOIS (the noise under the metal, P_LN3, 127 = as before; 0 = the metal alone);
+  FOLD folds the metal only. FM PERC's knobs are FM and FMDEC (were IDX IDEC).
+- PITCH from the crossfader, the Elite's faders, a macro gliding back, or an FX LFO on ALL's PITCH glides between semitones
+  (mod.c pit_xf / pit_rl); turning the PITCH knob still steps in semitones (Blair, 2026-11-14).
 - Kick knobs: TUNE PNCH CLIK FM | RATIO FOLD CRSH. PNCH is the pitch drop's
   depth AND length (old PNCH + SWPT in one). FM is a second sine on the kick's
   sine at RATIO (.5 1 2 .. 16), not feedback. Kicks saved before this load with

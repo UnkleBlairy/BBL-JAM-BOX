@@ -52,7 +52,7 @@
  * Nothing active (every slot with SRC, DST or AMT at 0): no work, and the sound is bit-identical. */
 enum { MS_OFF, MS_LFO, MS_ENV, MS_VEL, MS_KEY, MS_RAND, MS_MODW, MS_AT, MS_EXPR, MS_SH, MS_SLEW, MS_FENV, MS_N };
 enum { MD_OFF, MD_PITCH, MD_CUT, MD_SHP, MD_AMP, MD_PAN, MD_DIST, MD_CHO, MD_DLY, MD_REV, MD_RATE, MD_VIB, MD_E1,
-       MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME, MD_X0, MD_N = MD_X0 + 46 };   /* (append-only: the stored values keep their meaning) */
+       MD_DEPTH = MD_E1 + 8, MD_VEL, MD_TIME, MD_X0, MD_N = MD_X0 + 47 };   /* (append-only: the stored values keep their meaning) */
 /* SIMPLE: MD_X0 and up, every other knob that moves smoothly, per block (AMT 64 = the whole range, as E1..E8): a track
  * parameter, or 0x80 | a global (the delay, the reverb, the comb, the DJ filter: one for every track, the tracks'
  * offsets add up, fx.c mod_g_begin). Not the knobs that switch (TYPE WAVE DEST MACH SYNC TRIG) */
@@ -61,7 +61,7 @@ static const uint8_t MDX[MD_N - MD_X0] = {P_ATK, P_DEC, P_SUS, P_REL, P_ED_FLT, 
     P_FLT_RES, P_FE_AMT, P_FE_ATK, P_FE_DEC, P_FE_SUS, P_FE_REL, 0x80 | G_SYNC, 0x80 | G_CRATE, 0x80 | G_CDEPTH,
     0x80 | G_INFO, 0x80 | G_MIDI, P_LN0, P_LN1, P_LN2,
     P_FTYPE, P_LWAVE, P_LPHASE, P_LFADE, P_LSYNC, P_LTRIG, P_LPOL, P_LEVEL,
-    P_FM3_ATK, P_FM3_DEC, P_FM4_ATK, P_FM4_DEC, P_FM3_LEVEL, P_FM4_LEVEL, 0x80 | G_DMIX};   /* (FM SYN's C.ATK .. DTUN) */   /* (touch modulation: knobs that step, stepping) */
+    P_FM3_ATK, P_FM3_DEC, P_FM4_ATK, P_FM4_DEC, P_FM3_LEVEL, P_FM4_LEVEL, 0x80 | G_DMIX, P_LN3};   /* (P_LN3: FM HH / CYM NOIS) */   /* (FM SYN's C.ATK .. DTUN) */   /* (touch modulation: knobs that step, stepping) */
 #define MD_GLOBAL(d) ((d) >= MD_X0 && (d) < MD_N && (MDX[(d) - MD_X0] & 0x80u))
 _Static_assert(NELEM(N_MSRC) == MS_N && NELEM(N_MDST) == MD_N, "N_MSRC / N_MDST == MS_* / MD_*");
 _Static_assert(P_M2SRC == P_M1SRC + 3 && P_M4AMT == P_M1SRC + 11 && P_M4AMT + 1 == P_FM1_ATK, "matrix slots: 3 ids each");
@@ -188,7 +188,11 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
  * the tracks have played, mod_g_begin: so a block late). PITCH is in semitones (voice.c), the rest: 64 = the whole range */
 #define NALL (G_A_REV - G_A_PIT + 1u)
 static uint8_t fxl_sel;                                 /* the FX track is selected (ui.c) */
-static int32_t all_now[NALL];   /* (Q8 but PITCH: smooth.c's values, as they glide) */
+static int32_t all_now[NALL];   /* (Q8: smooth.c's values, as they glide; PITCH semitones Q8) */
+/* PITCH (P_TRANS, a track's) and ALL's PITCH ([NTRK]) between whole semitones, Q8 above the stored value: what the crossfader
+ * / the Elite's faders (ui.c xf_poll) and a macro gliding back (pm_rl_step) have between two semitones, so pitch moved by
+ * them glides (Blair). A knob's turn stays in semitones. Each writer redoes all of its own each pass */
+static uint8_t pit_xf[NTRK + 1], pit_rl[NTRK + 1];
 static uint8_t all_any, all_out;                        /* an offset is on; the tracks left out */
 #define ALL_IN(t) (all_any && !((all_out >> ((uint32_t)((t) - trk) % NTRK)) & 1u))
 /* the knobs that differ by machine (MACHINES' order, as params.c OSC_KNOB): TYPE, FM (two on FM SYN), DRIVE, CRUSH */
@@ -531,7 +535,11 @@ static __attribute__((noinline)) void mod_g_begin(uint32_t nb)
     sm_glob(off, nb);                                   /* (smooth.c: the master's knobs as the sound takes them) */
     {                                                   /* ALL's, as they are now: the next block's tracks take them */
         uint32_t any = 0;
-        all_now[0] = song.g[G_A_PIT];                   /* (semitones) */
+        all_now[0] = song.g[G_A_PIT] * 256 + pit_xf[NTRK] + pit_rl[NTRK];   /* (semitones, Q8) */
+        for (j = 0; j < mg_n; j++)                      /* (an FX LFO on it: unrounded) */
+            if (mg_id[j] == G_A_PIT)
+                all_now[0] = clamp(mg_base[j] * 256 + pit_xf[NTRK] + pit_rl[NTRK] + off[j], GP[G_A_PIT].min * 256,
+                                   GP[G_A_PIT].max * 256);
         any = (uint32_t)all_now[0];
         for (j = 1; j < NALL; j++) {
             all_now[j] = smg(SKG_A1 + j - 1u);

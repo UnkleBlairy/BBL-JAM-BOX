@@ -362,16 +362,20 @@ static int64_t an_tom(an_v_t *h, const int64_t *P, int64_t pf, int64_t df)
         an_svf_set(&h->f[1], AQ(1800.0), an_kq(AQ(1.0)));
         an_env(&h->e[1], an_mul(P[3], AQ(1.2)), AQ(0.01), AQ(0.0005));
     }
-    if (P[5] > AQ(0.02)) {
-        an_svf_set(&h->f[2], an_mul(base, AQ(2.2)), an_kq(AQ(1.2)));
-        an_env(&h->e[2], an_mul(P[5], AQ(0.5)), an_mul(AQ(0.06), df), AQ(0.001));
+    if (P[5] > AQ(0.02)) {       /* NOISE (Blair: it did nothing; was a 60 ms burst at half level, in a narrow band at 2.2x
+                                  * the tom, under it): the skin's hiss, a wide band from ~1.5 kHz up with the tune, louder, lasting
+                                  * up to half the tom's DEC */
+        an_svf_set(&h->f[2], AQ(1500.0) + an_mul(base, AQ(4.0)), an_kq(AQ(0.7)));
+        an_env(&h->e[2], an_mul(P[5], AQ(2.2)), an_mul(AQ(0.04), df) + an_mul(an_mul(P[5], AQ(0.5)), d), AQ(0.001));
     }
     return d;
 }
 static int64_t an_rim(an_v_t *h, const int64_t *P, int64_t pf, int64_t df)
 {
     int64_t tf = an_mul(an_mul(AQ(0.33), an_pow(AQ(10.0), P[0])), pf), d;
-    d = an_mul(AQ(0.008) + an_mul(an_mul(P[1], P[1]), AQ(0.6)), df);
+    /* DEC: the prototype's 8 ms .. 0.6 s, then (Blair: max was still short) the top of the knob on to ~2.4 s; P^6 leaves
+     * the low half almost as it was */
+    d = an_mul(AQ(0.008) + an_mul(an_mul(P[1], P[1]), AQ(0.6)) + an_mul(an_pow(P[1], AQ(6.0)), AQ(1.8)), df);
     h->inc[0] = an_inc(an_mul(AQ(455.0), tf));
     h->inc[1] = an_inc(an_mul(an_mul(AQ(1667.0), tf), AQ(0.7) + an_mul(P[4], AQ(0.7))));
     h->g0 = (int32_t)((AQ(1.0) - an_mul(P[2], AQ(0.8))) >> 1);

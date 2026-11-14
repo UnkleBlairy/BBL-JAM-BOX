@@ -282,10 +282,14 @@ static void glide_set(track_t *t, voice_t *v, int glide)
 
 /* SIMPLE: PITCH (P_TRANS, semitones) of the synth and the sampler, as a note starts; then it follows the knob live (the
  * block's pitch adds PITCH now - v->ptr, 2026-11-14 Blair: every knob moves a sounding note). The drums have their TUNE */
-static inline __attribute__((always_inline)) int32_t voice_tr(const track_t *t)
+static inline __attribute__((always_inline)) int voice_tr_on(const track_t *t)   /* PITCH counts on its machine */
 {
     return FELUCCA_SIMPLE && (t->engine == ENGI_SAMPLER || t->engine == ENGI_MONO ||
-                              (t->engine == ENGI_DIGITAL && t->p[P_E7] % 6 == 0)) ? t->p[P_TRANS] : 0;
+                              (t->engine == ENGI_DIGITAL && t->p[P_E7] % 6 == 0));
+}
+static inline __attribute__((always_inline)) int32_t voice_tr(const track_t *t)
+{
+    return voice_tr_on(t) ? t->p[P_TRANS] : 0;
 }
 static int32_t voice_pitch16(const track_t *t, uint32_t note)
 {
@@ -762,7 +766,7 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
     for (i = 0; i < NVOICE; i++) {
         voice_t *v = &t->v[i];
         vmod_t m;
-        int32_t env, pitch, sl_f;
+        int32_t env, pitch, sl_f, pit_f;
         if (!v->active)
             continue;
         {
@@ -809,11 +813,17 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
             continue;                                   /* held at a silent sustain (SUS 0): nothing to render */
         pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15)
               + (voice_tr(t) - v->ptr) * 16;            /* (PITCH turned since the note started) */
-        if (ALL_IN(t))
-            pitch += all_now[0] * 16;                   /* (SIMPLE: ALL's PITCH, mod.c) */
+        {                                               /* PITCH between semitones (mod.c pit_xf), ALL's (Q8) */
+            uint32_t ti = (uint32_t)(t - trk) % NTRK;
+            int32_t xq = voice_tr_on(t) ? pit_xf[ti] + pit_rl[ti] : 0;
+            if (ALL_IN(t))
+                xq += all_now[0];                       /* (SIMPLE: ALL's PITCH, mod.c) */
+            pitch += xq >> 4;
+            pit_f = xq & 15;
+        }
         m.pitch16 = clamp(pitch, 0, 2047);
         m.inc = pitch_inc(m.pitch16);
-        m.fine = v->fine + sl_f + tune_fine + bend_fine;
+        m.fine = v->fine + sl_f + tune_fine + bend_fine + pit_f;
         if (m.fine)                                      /* residual below 1/16 semitone */
             m.inc += (uint32_t)((int32_t)(m.inc >> 12) * m.fine);
         m.cutoff = ((lfo * p[P_LD_FLT]) >> 7) + ((m.envq15 * p[P_ED_FLT]) >> 7);
