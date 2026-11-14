@@ -280,13 +280,18 @@ static void glide_set(track_t *t, voice_t *v, int glide)
     }
 }
 
-/* SIMPLE: PITCH (P_TRANS, semitones) of the synth and the sampler, taken as a note starts (a lock or a LOCKS key's
- * own sounds that note only); the drums have their TUNE */
+/* SIMPLE: PITCH (P_TRANS, semitones) of the synth and the sampler, as a note starts; then it follows the knob live (the
+ * block's pitch adds PITCH now - v->ptr, 2026-11-14 Blair: every knob moves a sounding note). The drums have their TUNE */
+static inline __attribute__((always_inline)) int32_t voice_tr(const track_t *t)
+{
+    return FELUCCA_SIMPLE && (t->engine == ENGI_SAMPLER || t->engine == ENGI_MONO ||
+                              (t->engine == ENGI_DIGITAL && t->p[P_E7] % 6 == 0)) ? t->p[P_TRANS] : 0;
+}
 static int32_t voice_pitch16(const track_t *t, uint32_t note)
 {
-    int32_t n = (int32_t)note;
-    if (FELUCCA_SIMPLE && (t->engine == ENGI_SAMPLER || t->engine == ENGI_MONO || (t->engine == ENGI_DIGITAL && t->p[P_E7] % 6 == 0)))
-        n = clamp(n + t->p[P_TRANS], 0, 127);
+    int32_t n = (int32_t)note, r = voice_tr(t);
+    if (r)
+        n = clamp(n + r, 0, 127);
     return n * 16;
 }
 
@@ -306,6 +311,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
     v->stage = 1;
     v->age = ++vage;
     v->pitch16 = voice_pitch16(t, note);
+    v->ptr = (int8_t)voice_tr(t);
     v->mvel = t->m_vel;                                 /* mod.c: the note's VEL and RAND */
     v->mrnd = t->m_rnd;
     t->m_vi = (uint8_t)(v - t->v);
@@ -367,6 +373,7 @@ static void mono_play(track_t *t, uint32_t note, uint32_t vel, int retrig, int g
         } else {                                            /* legato: new pitch, same envelope */
             v->note = (uint8_t)note;
             v->pitch16 = voice_pitch16(t, note);
+            v->ptr = (int8_t)voice_tr(t);
             v->mvel = t->m_vel;
             v->mrnd = t->m_rnd;
             if (vel > v->vel && nv == 1u)
@@ -452,6 +459,7 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
         if (v) {
             v->note = (uint8_t)note;
             v->pitch16 = voice_pitch16(t, note);
+            v->ptr = (int8_t)voice_tr(t);
             glide_set(t, v, 1);
             return;
         }
@@ -799,7 +807,8 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         }
         if (!env && !m.amp0 && v->stage == 2 && !e->sampled)
             continue;                                   /* held at a silent sustain (SUS 0): nothing to render */
-        pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15);
+        pitch = v->pitch_cur + tune + bend16 + ((lfo * p[P_LD_PIT] * 3) >> 15) + ((m.envq15 * p[P_ED_PIT] * 3) >> 15)
+              + (voice_tr(t) - v->ptr) * 16;            /* (PITCH turned since the note started) */
         if (ALL_IN(t))
             pitch += all_now[0] * 16;                   /* (SIMPLE: ALL's PITCH, mod.c) */
         m.pitch16 = clamp(pitch, 0, 2047);

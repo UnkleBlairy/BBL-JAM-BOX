@@ -287,6 +287,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - ALL on the FX track (Blair's fold, 2026-11-07; ui.c fxt_*, mod.c all_block, G_A_*): the FX track holds both the master pages (grey) and ALL's (fxt 2: white, black writing, gb_draw inverts the picture): OSC PITCH TYPE FM DRIVE / CRUSH, ENV ATK DEC, FILTER CUT RES TYPE AMT / F ENV ATK DEC, FX DELAY VERB then ALL SEND (DLY REV). Each ALL knob adds the same offset on top of every track (64 = the whole range, PITCH in semitones), so tracks keep their differences; laid on per block like the LFO slots, so saves never see it. By machine: mod.c ALL_MAP. SEQ mode: hold black key 7 + black 1-6 = a track in or out (lit while 7 held = follows; left out = black square, on the FX track's pages). Locks: the FX lane only (fxa, lk's bits from MOTION_NG: motion records are full at 128); macros and OCT+ temp changes work. Last jam keeps it (own section, last), kits don't, CLEAR ALL resets it.
 - FX track visit (ui.c fxt_visit): GLO or FX twice from a track is a look: OSC ENV FILTER LFO go back to the track. Black key 7 / ALGO really select it: those buttons open its pages, and a track's page lands on the same button's page there.
 - FX LFOs (Blair, 2026-11-07; mod.c fxlfo_*, NFXL 2; G_F3* kept for old saves, not played): the LFO button goes LFO 1, SYNC 1, LFO 2, SYNC 2. LFO n: RATE WAVE DEST AMT; SYNC n: SYNC (ON note values, OFF free speed, G_FnFREE; params.c page_id_an), TRIG (FREE from PLAY, TRIG restarts on an FX lane trig), POL (UNI default, BI), FADE. Hold LFO + knob (ui_input.c tm_*) = LFO 1 first, then 2, then overwrites 1 in turn (an empty LFO first; a knob an LFO already has = its AMT). ENV and FILTER are just pages on the FX track. DEST reaches the master's and ALL's knobs (A.xxx).
+- Every knob moves a sounding note live, never only the next trig (Blair, 2026-11-14): 808 hits re-set-up while
+  ringing (eng_analog.c analog_live), PITCH follows (voice.c voice_tr). Only switches (MACH, sampler SLOT) wait.
 - Kits are the sounds; anything that happens as the sequencer runs belongs to the sequencer (Blair, 2026-11-07), so new sequencer-side settings need no kit storage.
 - Parameter ids (core.h P_*) never move: saved sounds map by count. New
   parameters go just before P_E0.
@@ -312,8 +314,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   the key's locks. Black keys 1-6 pick the track; keys with locks are lit. Not saved (like macros).
   8 LOCKS keys a track (white keys 1-8, seq.c KIT_KEYS); keys 9-16 do nothing in LOCKS mode (free for later).
 - PITCH (semitones, -24..+24; P_TRANS, so no new id and old saves load): FM SYN's TUNE page KNOB 2, the sampler's OSC 1
-  KNOB 1 (replaced its old fine PITCH; E0 is ignored). Taken as each note starts (voice.c voice_pitch16), so it locks
-  per step/key. Drums use TUNE. TRN no longer moves the keys (KB_TRN).
+  KNOB 1 (replaced its old fine PITCH; E0 is ignored). Set as each note starts, then follows the knob live while it sounds
+  (voice.c voice_tr, v->ptr; Blair 2026-11-14: every knob moves a sounding note); it locks per step/key. Drums use TUNE. TRN no longer moves the keys (KB_TRN).
 - Name: BBL JAM BOX (Blair = blairysbeatlab). "FM-1" only says what it runs on. Splash: Blair's logo
   (assets/logo/MEE.jpg, tools/gen_splash_logo.py), "BBL JAM BOX v0.1-beta", "BASED ON FELUCCA". The logo is
   not under the GPL. The site's package is bbl-jam-box-X.Y.fwsc.
