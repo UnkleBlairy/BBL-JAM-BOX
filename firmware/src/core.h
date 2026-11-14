@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* FELUCCA core types: tracks, voices, engines, parameters.
  * Four tracks, each a synth part: its own engine, preset, parameters, voices and 64-step
- * pattern. The parts share one budget of NVOICE sounding voices (voice.c). Drums are the DRUM
+ * pattern. The parts share one budget of NVOICE_ALL sounding voices (voice.c). Drums are the DRUM
  * engine (General MIDI map) on any part; the SAMPLE engine's PERC set is retired (drum_from_perc).
  * Sections: sizes, parameters, voices and engines, tracks and the song, system. */
 #include <stdint.h>
@@ -34,7 +34,9 @@
 #define AUDIO_RAM __attribute__((section(".ram_text"), noinline, used))
 #endif
 #define RAMCALL(fn) (*({ __typeof__(&(fn)) volatile f_ = &(fn); f_; }))
-#define NVOICE 8                 /* voices per part, and the budget shared by all parts */
+#define NVOICE 8                 /* voices per part */
+#define NVOICE_ALL 12            /* the budget shared by all parts: voices sounding at once (fading ones apart;
+                                  * no RAM, only CPU: audio.c sheds a voice when a block runs over 85 %) */
 #define NPART 6                  /* synth parts: tracks 1..6 */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
 #define NSTEP 64
