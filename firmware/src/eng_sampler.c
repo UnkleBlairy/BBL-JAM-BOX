@@ -125,6 +125,7 @@ typedef struct {                 /* a track's voice (one: a hit takes over) */
     uint8_t owner;               /* the voice's index + 1 (0: none) */
     uint8_t scr;                 /* SCRUB: the tape head plays this voice (smp_s) */
     uint8_t mode, done, keyg, hc, gb, tail;   /* gb: log2 of the grain; tail: ONCE / REV past the end, the last grain fades */
+    uint8_t gk;                  /* the GATE knob the gate was made from (smp_live) */
     int32_t dir;                 /* 1, REV -1 */
     const uint8_t *d, *dp, *dq;  /* the window's first sample (REV: its last) for the grain playing, the one before, and
                                   * the next (START / LEN moved: grains take it as they start, so their overlap fades it) */
@@ -242,6 +243,61 @@ static void smp_win(smp_v_t *h, int32_t st, int32_t ln)
     h->g[2].L = L;
     h->dq = SMP_XIP(h->off + (h->mode == SM_REV ? a + L - 1u : a));
     smp_len_set(h, &h->g[2]);
+}
+
+/* GATE (P_LN2) in steps (1/16s at the tempo): LOOP / PING only, one-shots play to their end */
+static void smp_gate_set(smp_v_t *h, uint32_t g)
+{
+    uint32_t bpm = (uint32_t)song.g[G_BPM];
+    h->gk = (uint8_t)g;
+    h->gate = (h->mode == SM_LOOP || h->mode == SM_PING) && g ? g * (FS * 60u / 4u) / (bpm ? bpm : 120u) : 0u;
+}
+/* MODE and GATE follow the knob while the sound plays (Blair: every knob moves a sounding note). Untouched = as before.
+ * A MODE change plays on from where it is (REV: mirrored, so it runs back from there); returns 1 then: the jump is
+ * declicked (sampler_render) */
+static int smp_live(smp_v_t *h, const int16_t *p, voice_t *v)
+{
+    uint32_t md = (uint32_t)p[P_E4] & 3u, g = (uint32_t)p[P_LN2] & 255u, k;
+    int jump = 0;
+    if (md != h->mode) {
+        int flip = (md == SM_REV) != (h->mode == SM_REV);
+        h->mode = (uint8_t)md;
+        h->dir = md == SM_REV ? -1 : 1;
+        if (flip) {                                   /* the window from its other end; the playhead mirrored */
+            int32_t e = (int32_t)((h->g[0].L - 1u) << 8);
+            smp_win(h, h->sk, h->lk);
+            h->d = h->dp = h->dq;
+            h->g[0] = h->g[1] = h->g[2];
+            h->cin = e - h->cin > 0 ? e - h->cin : 0;
+            h->pin = e - h->pin;
+            if (h->pin < -(1 << (h->gb - 1u + 8u)))
+                h->pin = -(1 << (h->gb - 1u + 8u));   /* (never before the grain "before" a hit's) */
+        }
+        for (k = 0; k < 3u; k++)
+            smp_len_set(h, &h->g[k]);
+        if (md == SM_LOOP || md == SM_PING) {
+            h->tail = 0;                              /* (a one-shot fading at its end: looping again) */
+            while (h->cin >> 8 >= (int32_t)h->g[0].per)
+                h->cin -= (int32_t)(h->g[0].per << 8);
+            while (h->pin >> 8 >= (int32_t)h->g[1].per)
+                h->pin -= (int32_t)(h->g[1].per << 8);
+        }
+        h->gk = (uint8_t)~g;                          /* (the gate again: it depends on the mode) */
+        jump = 1;
+    }
+    if (g != h->gk && !h->gf) {                       /* (not once GATE's end is fading) */
+        smp_gate_set(h, g);
+        if (!h->scr) {
+            if (g)
+                h->keyg = h->keyg && !v->gate;        /* (a key already let go: its release goes on) */
+            else if (!h->keyg) {
+                h->keyg = 1;                          /* KEY: the key's length, so let go already = the release */
+                if (!v->gate && v->stage == 2u)
+                    v->stage = 3;
+            }
+        }
+    }
+    return jump;
 }
 
 /* one sample of the chunk at a Q12 position (held at its ends: no click) */
@@ -374,7 +430,7 @@ static void sampler_note_on(track_t *t, voice_t *v)
     const int16_t *p = t->p;
     smp_v_t *h = &smp_v[(uint32_t)(t - trk) % NPART];
     uint32_t vi = (uint32_t)(v - t->v) + 1u, sl = (uint32_t)p[P_E5], n;
-    uint32_t g = (uint32_t)p[P_LN2], bpm = (uint32_t)song.g[G_BPM];
+    uint32_t g = (uint32_t)p[P_LN2];
     int32_t dc = 0;
     const smp_chunk_t *c;
     smp_s_t *s = &smp_s[(uint32_t)(t - trk) % NPART];
@@ -422,8 +478,7 @@ static void sampler_note_on(track_t *t, voice_t *v)
         h->gb = (uint8_t)gb;
         h->pin = -(1 << (gb - 1u + 8u));              /* the grain "before" lines up: no fade in */
     }
-    if ((h->mode == SM_LOOP || h->mode == SM_PING) && g)   /* GATE in steps (1/16s at the tempo) */
-        h->gate = g * (FS * 60u / 4u) / (bpm ? bpm : 120u);
+    smp_gate_set(h, g & 255u);                        /* GATE */
     h->keyg = (uint8_t)!g;
     if (scr) {
         h->scr = 1;
@@ -471,6 +526,7 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     smp_v_t *hp = smp_of(t, v), hv, *h = &hv;
     const int16_t *p = t->p;
     uint32_t i, step, lf = (uint32_t)p[P_E6] & 127u, hq, adv, r;
+    int jump;
     smp_s_t *s = &smp_s[(uint32_t)(t - trk) % NPART];
     uint32_t near = lf >= 16u, hold = SMP_HOLD[lf];  /* LOFI (live): nearest sample above ~12 %, the sample-hold, */
     uint32_t sh = lf >= 2u ? 16u - (16u * 127u - 12u * lf + 63u) / 127u : 0u;   /* 16 .. 4 bits */
@@ -480,6 +536,9 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     hv = *hp;
     if (h->gen != smp_gen)
         h->done = 1;
+    jump = !h->done && !h->scr && smp_live(h, p, v);   /* MODE, GATE (live) */
+    if (jump)
+        h->hc = 0;                                    /* (LOFI's hold: the new sound at once) */
     if ((p[P_E2] != h->sk || p[P_E3] != h->lk) && !h->done)   /* START, LEN (live: knob, lock, LFO, macro) */
         smp_win(h, p[P_E2], p[P_E3]);
     {                                                 /* the note (with PITCH, voice.c): a resampling rate */
@@ -549,6 +608,11 @@ static void sampler_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
                     h->done = 1;
             }
             h->cnt++;
+        }
+        if (jump) {                                   /* MODE moved: from the last value, the step fading */
+            h->dc = h->last - y;
+            h->dcn = SMP_DECLICK;
+            jump = 0;
         }
         if (h->dcn) {                                 /* a takeover: the old sound's last value fades */
             y += (h->dc * h->dcn) / SMP_DECLICK;
