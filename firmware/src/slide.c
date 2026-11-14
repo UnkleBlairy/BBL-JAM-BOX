@@ -139,7 +139,7 @@ static void sl_aim(track_t *t, const step_t *to)
                 uint32_t q, np = trk_nvoice(t);
                 for (q = 0; q < np && t->v[q].active; q++)
                     ;
-                if (q == np || voices_busy() >= NVOICE_ALL)
+                if (q == np || voices_busy() >= NVOICE)
                     continue;                            /* (no room: this note stays out) */
                 f = &t->v[q];
                 *f = *v;

@@ -752,7 +752,7 @@ static const engine_t ENG_DIGITAL = {
     .render = digital_render,
     .knob = {P_E7, P_E0, P_E1, P_E2},
     .desc = digital_desc,
-    .poly = 4,                   /* the 4-voice poly machine; the shared budget (NVOICE_ALL) still holds */
+    .poly = 4,                   /* the 4-voice poly machine; the shared budget of 8 still holds */
     .keep = 0x63,                /* the filter and feedback history; the modulator envelope and (drums) the pitch sweep restart on a
                                   * hit that finds its voice still sounding (the same drum twice in a row) */
 };
