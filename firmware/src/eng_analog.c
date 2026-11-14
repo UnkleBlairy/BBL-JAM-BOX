@@ -285,11 +285,17 @@ static inline int32_t an_tanh(int32_t u)                 /* tanh(u / 32768) * 32
     return u < 0 ? -y : y;
 }
 /* the same at Q15 << AN_SH, in and out (the hit's samples): between the table's points a straight line, finely, so a
- * quiet tail through the shaper keeps every bit */
+ * quiet tail through the shaper keeps every bit. It reads a copy in RAM, beside the RAM code (.data and the pool have no
+ * room): from AN_TANH, in the flash, that was a flash read every sample */
+static const int16_t an_tanh_r[65] __attribute__((section(".ram_text.tanh"), aligned(4))) = {
+    0, 4075, 8025, 11742, 15142, 18173, 20812, 23065, 24955, 26518, 27796, 28829, 29659, 30321, 30846, 31261, 31588,
+    31845, 32047, 32205, 32328, 32425, 32500, 32559, 32605, 32641, 32669, 32690, 32707, 32720, 32731, 32739, 32745,
+    32750, 32754, 32757, 32759, 32761, 32762, 32763, 32764, 32765, 32765, 32766, 32766, 32766, 32766, 32766, 32767,
+    32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767};
 static inline __attribute__((always_inline)) int32_t an_tanh_w(int32_t u)
 {
     int32_t a = u < 0 ? -u : u, i = a >> (12 + AN_SH), y;
-    y = i >= 64 ? 32767 << AN_SH : (AN_TANH[i] << AN_SH) + (int32_t)(((int64_t)(AN_TANH[i + 1] - AN_TANH[i]) * (a & ((4096 << AN_SH) - 1))) >> 12);
+    y = i >= 64 ? 32767 << AN_SH : (an_tanh_r[i] << AN_SH) + (int32_t)(((int64_t)(an_tanh_r[i + 1] - an_tanh_r[i]) * (a & ((4096 << AN_SH) - 1))) >> 12);
     return u < 0 ? -y : y;
 }
 
@@ -628,79 +634,95 @@ static AUDIO_RAM void an_run(track_t *t, voice_t *v, an_v_t *restrict h, int32_t
     int32_t gain = c->gain, kk = c->kk, ninv = c->ninv, velg = v->vel * 258, trim = c->trim, d_[CTL], dc;
     for (k = 0; k < 6u; k++)
         inc[k] = c->inc[k];
-    for (i = 0; i < n; i++) {
-        int32_t s = 0, x, y;
-        {
-            switch (h->mach) {
-            case AN_KICK: {
-                uint32_t f = an_sweep_tick(&h->sw);
-                s = an_lp(&h->f[0], an_g(AW(sine_i(h->ph[0])), an_env_tick(&h->e[0])));
-                h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
-                if (h->e[1].v)
-                    s += an_g(an_bp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
-                break;
-            }
-            case AN_SNARE: {
-                uint32_t f = an_sweep_tick(&h->sw);
-                s = an_g(AW(sine_i(h->ph[0])) + ((AW(sine_i(h->ph[1])) * (int64_t)19661) >> 15), an_env_tick(&h->e[0]));
-                h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
-                h->ph[1] += (uint32_t)(((uint64_t)inc[1] * f) >> 28);
-                if (h->e[1].v)
-                    s += an_g(an_hp(&h->f[0], an_noise(&h->seed)), an_env_tick(&h->e[1]));
-                break;
-            }
-            case AN_TOM: {
-                uint32_t f = an_sweep_tick(&h->sw);
-                s = an_lp(&h->f[0], an_g(AW(sine_i(h->ph[0])), an_env_tick(&h->e[0])));
-                h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
-                if (h->e[1].v | h->e[2].v) {
-                    int32_t nz = an_noise(&h->seed);
-                    if (h->e[1].v)
-                        s += an_g(an_bp(&h->f[1], nz), an_env_tick(&h->e[1]));
-                    if (h->e[2].v)
-                        s += an_g(an_bp(&h->f[2], nz), an_env_tick(&h->e[2]));
-                }
-                break;
-            }
-            case AN_RIM:
-                s = an_g(an_bp(&h->f[0], AW(an_sq(h->ph[0]) * h->g0 + an_sq(h->ph[1]) * h->g1)), an_env_tick(&h->e[0]));
-                h->ph[0] += inc[0];
-                h->ph[1] += inc[1];
-                if (h->e[1].v)
-                    s += an_g(an_hp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
-                break;
-            case AN_CLAP: {
+    /* the machine's sound into d_[]: each machine its own loop, picked once a block (a switch every sample cost a
+     * flash read of its jump table each time) */
+#define AN_LOOP(body) for (i = 0; i < n; i++) { int32_t s; body d_[i] = s; }
+    switch (h->mach) {
+    case AN_KICK:
+        AN_LOOP({
+            uint32_t f = an_sweep_tick(&h->sw);
+            s = an_lp(&h->f[0], an_g(AW(sine_i(h->ph[0])), an_env_tick(&h->e[0])));
+            h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
+            if (h->e[1].v)
+                s += an_g(an_bp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
+        })
+        break;
+    case AN_SNARE:
+        AN_LOOP({
+            uint32_t f = an_sweep_tick(&h->sw);
+            s = an_g(AW(sine_i(h->ph[0])) + ((AW(sine_i(h->ph[1])) * (int64_t)19661) >> 15), an_env_tick(&h->e[0]));
+            h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
+            h->ph[1] += (uint32_t)(((uint64_t)inc[1] * f) >> 28);
+            if (h->e[1].v)
+                s += an_g(an_hp(&h->f[0], an_noise(&h->seed)), an_env_tick(&h->e[1]));
+        })
+        break;
+    case AN_TOM:
+        AN_LOOP({
+            uint32_t f = an_sweep_tick(&h->sw);
+            s = an_lp(&h->f[0], an_g(AW(sine_i(h->ph[0])), an_env_tick(&h->e[0])));
+            h->ph[0] += (uint32_t)(((uint64_t)inc[0] * f) >> 28);
+            if (h->e[1].v | h->e[2].v) {
                 int32_t nz = an_noise(&h->seed);
-                s = an_g(an_bp(&h->f[0], nz), an_clap_env(h));
                 if (h->e[1].v)
-                    s += an_g(an_lp(&h->f[1], nz), an_env_tick(&h->e[1]));
-                }
-                break;
-            case AN_COW:
-                s = an_g(an_bp(&h->f[0], AW((an_sq(h->ph[0]) + an_sq(h->ph[1])) * 19660)), an_env_tick(&h->e[0]));
-                h->ph[0] += inc[0];
-                h->ph[1] += inc[1];
-                if (h->e[1].v)
-                    s += an_g(an_hp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
-                break;
-            default: {                                /* HAT, CYMBAL: the six squares at 0.1 each */
-                int32_t six = (an_sq(h->ph[0]) + an_sq(h->ph[1]) + an_sq(h->ph[2]) + an_sq(h->ph[3]) + an_sq(h->ph[4]) +
-                               an_sq(h->ph[5])) * AW(3277);
-                for (k = 0; k < 6u; k++)
-                    h->ph[k] += inc[k];
-                if (h->mach == AN_HAT) {
-                    s = an_g(an_hp(&h->f[1], an_bp(&h->f[0], six)), an_env_tick(&h->e[0]));
-                    if (h->e[1].v)
-                        s += an_g(an_hp(&h->f[2], an_noise(&h->seed)), an_env_tick(&h->e[1]));
-                } else {
-                    s = an_g(an_lp(&h->f[2], an_hp(&h->f[1], an_bp(&h->f[0], six))), an_env_tick(&h->e[0]));
-                    if (h->e[1].v)
-                        s += an_g(an_lp(&h->f[3], six), an_env_tick(&h->e[1]));
-                }
-                break;
+                    s += an_g(an_bp(&h->f[1], nz), an_env_tick(&h->e[1]));
+                if (h->e[2].v)
+                    s += an_g(an_bp(&h->f[2], nz), an_env_tick(&h->e[2]));
             }
-            }
-        }
+        })
+        break;
+    case AN_RIM:
+        AN_LOOP({
+            s = an_g(an_bp(&h->f[0], AW(an_sq(h->ph[0]) * h->g0 + an_sq(h->ph[1]) * h->g1)), an_env_tick(&h->e[0]));
+            h->ph[0] += inc[0];
+            h->ph[1] += inc[1];
+            if (h->e[1].v)
+                s += an_g(an_hp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
+        })
+        break;
+    case AN_CLAP:
+        AN_LOOP({
+            int32_t nz = an_noise(&h->seed);
+            s = an_g(an_bp(&h->f[0], nz), an_clap_env(h));
+            if (h->e[1].v)
+                s += an_g(an_lp(&h->f[1], nz), an_env_tick(&h->e[1]));
+        })
+        break;
+    case AN_COW:
+        AN_LOOP({
+            s = an_g(an_bp(&h->f[0], AW((an_sq(h->ph[0]) + an_sq(h->ph[1])) * 19660)), an_env_tick(&h->e[0]));
+            h->ph[0] += inc[0];
+            h->ph[1] += inc[1];
+            if (h->e[1].v)
+                s += an_g(an_hp(&h->f[1], an_noise(&h->seed)), an_env_tick(&h->e[1]));
+        })
+        break;
+    case AN_HAT:                                      /* HAT, CYMBAL: the six squares at 0.1 each */
+        AN_LOOP({
+            int32_t six = (an_sq(h->ph[0]) + an_sq(h->ph[1]) + an_sq(h->ph[2]) + an_sq(h->ph[3]) + an_sq(h->ph[4]) +
+                           an_sq(h->ph[5])) * AW(3277);
+            for (k = 0; k < 6u; k++)
+                h->ph[k] += inc[k];
+            s = an_g(an_hp(&h->f[1], an_bp(&h->f[0], six)), an_env_tick(&h->e[0]));
+            if (h->e[1].v)
+                s += an_g(an_hp(&h->f[2], an_noise(&h->seed)), an_env_tick(&h->e[1]));
+        })
+        break;
+    default:
+        AN_LOOP({
+            int32_t six = (an_sq(h->ph[0]) + an_sq(h->ph[1]) + an_sq(h->ph[2]) + an_sq(h->ph[3]) + an_sq(h->ph[4]) +
+                           an_sq(h->ph[5])) * AW(3277);
+            for (k = 0; k < 6u; k++)
+                h->ph[k] += inc[k];
+            s = an_g(an_lp(&h->f[2], an_hp(&h->f[1], an_bp(&h->f[0], six))), an_env_tick(&h->e[0]));
+            if (h->e[1].v)
+                s += an_g(an_lp(&h->f[3], six), an_env_tick(&h->e[1]));
+        })
+        break;
+    }
+#undef AN_LOOP
+    for (i = 0; i < n; i++) {
+        int32_t s = d_[i], x, y;
         /* the track chain: LEVEL x 1.1, the shaper's input (-1..1), tanh(k x) / tanh(k), CRUSH */
         x = clamp((int32_t)(((int64_t)s * gain) >> 15), -AW(32767), AW(32767));
         y = (int32_t)(((int64_t)an_tanh_w((int32_t)(((int64_t)x * kk) >> 12)) * ninv) >> 14);
