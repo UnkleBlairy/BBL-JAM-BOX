@@ -294,6 +294,10 @@ static __attribute__((noinline)) void digital_render_legacy(track_t *t, voice_t 
             }
             if (mG)
                 s = (s >> mG) << mG;
+            if (mach == 5u) {                                    /* PERC: a DC blocker (~14 Hz), its IDX alone left a DC offset */
+                fb1 += ((s << 8) - fb1) >> 9;                        /* (fb1: PERC's free state, Q8 extra) */
+                s -= fb1 >> 8;
+            }
         } else {
         o4 = sine_i((ph4 + digital_mod((fb1 + fb2) >> 1, fb)));
         fb2 = fb1;
