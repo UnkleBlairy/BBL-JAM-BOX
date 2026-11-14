@@ -127,6 +127,40 @@ static void fm1_p33_write(uint32_t a, uint8_t d) { fm1__p33_op(0, a, d); }
 static void fm1_p33_or(uint32_t a, uint8_t d) { fm1__p33_op(1, a, d); }
 static void fm1_p33_and(uint32_t a, uint8_t d) { fm1__p33_op(2, a, d); }
 
+/* ------------------------------------------------------- VDC14, SYSVDD --- */
+/* (from felucca-bsp chip/fm1_sys.h, Charles Vestal) VDC14 (P3_ANA_CON6 [2:0]): 1.25 V + 50 mV a level; SYSVDD
+ * (P3_ANA_CON9 [3:0], the core and SRAM): 0.93 V + 30 mV a level. The boot loader leaves 3 (1.40 V) and 11 (1.26 V);
+ * the makers' own firmwares raise them to 7 (1.60 V) and 15 (1.38 V) as they start, at the same 360 MHz: M-VAVE's FM-1
+ * V15 (fm1-x0x#21) and the SMK-37 Elite's stock 015 (read from its flash 2026-11-14: P33_CON_SET(6,0,3,7),
+ * P33_CON_SET(9,0,4,15) in its power init). At the boot loader's, with both cores busy, some units read RAM wrong.
+ * Up only, never past stock, a level per 100 us, VDC14 first (SYSVDD is regulated from it). */
+#define FM1_P3_ANA_CON6 0x06u
+#define FM1_P3_ANA_CON9 0x09u
+#define FM1_VDC14_STOCK 7u
+#define FM1_SYSVDD_STOCK 15u
+static void fm1__supply_wait(void)
+{
+    uint32_t t0 = *(volatile uint32_t *)0x10804u;       /* TIMER4, 24 MHz */
+    while (*(volatile uint32_t *)0x10804u - t0 < 2400u)
+        ;
+}
+static uint32_t fm1_vdc14(void) { return fm1_p33_read(FM1_P3_ANA_CON6) & 7u; }
+static uint32_t fm1_sysvdd(void) { return fm1_p33_read(FM1_P3_ANA_CON9) & 15u; }
+static void fm1_supply_stock(void)
+{
+    uint32_t v;
+    for (v = fm1_vdc14(); v < FM1_VDC14_STOCK; ) {
+        v++;
+        fm1_p33_write(FM1_P3_ANA_CON6, (uint8_t)((fm1_p33_read(FM1_P3_ANA_CON6) & ~7u) | v));
+        fm1__supply_wait();
+    }
+    for (v = fm1_sysvdd(); v < FM1_SYSVDD_STOCK; ) {
+        v++;
+        fm1_p33_write(FM1_P3_ANA_CON9, (uint8_t)((fm1_p33_read(FM1_P3_ANA_CON9) & ~15u) | v));
+        fm1__supply_wait();
+    }
+}
+
 /* ------------------------------------------------------------ watchdog --- */
 #define FM1_P3_WDT_CON 0x80u
 #define FM1_P3_VLD_KEEP 0x17u

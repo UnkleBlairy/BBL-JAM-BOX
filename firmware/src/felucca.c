@@ -70,6 +70,8 @@
 #define C1_ON() fm1_c1_on                    /* fx.c mix_block: a second core is answering */
 #define C1_RUN(fn, arg) fm1_cpu1_run(fn, arg)
 #define C1_WAIT() fm1_cpu1_wait()
+#define C1_TICKS() fm1_ticks()                /* fx.c mix_part: each part's real cost (TIMER4, both cores read it) */
+#define C1_CORE() fm1_cpu_num()
 #endif
 #if BOARD_SMK37
 #include "smk_input.h"           /* SMK-37 Pro: keys, buttons, encoders, LEDs, pads, faders, wheels, battery */
@@ -136,13 +138,80 @@
 #if FELUCCA_CDC
 /* the serial port is still presented (the USB layout stays as the installer knows it); what comes in is dropped,
  * but for the screen mirror's requests (mirror.c mir_serial: S start, M keep alive, m stop) */
+static void st_put(const char *t)                       /* TEST: text out of the serial port (dropped when full) */
+{
+    uint32_t n = 0;
+    while (t[n])
+        n++;
+    if (CO_N - (co_w - co_r) < n)
+        return;
+    for (uint32_t i = 0; i < n; i++)
+        cdc_out[(co_w + i) % CO_N] = (uint8_t)t[i];
+    RING_PUBLISH();
+    co_w += n;
+}
+static void st_num(const char *lab, uint32_t v)
+{
+    char b[16];
+    fmt_int(b, (int32_t)v);
+    st_put(lab);
+    st_put(b);
+}
 static void cdc_task(void)
 {
     while (ci_r != ci_w) {
+        uint32_t c, k;
         RING_PUBLISH();
+        c = cdc_in[ci_r % CI_N];
 #if FELUCCA_MIRROR
-        mir_serial(cdc_in[ci_r % CI_N]);
+        mir_serial(c);
 #endif
+        if (c == 'P') {                                 /* TEST: the last second (audio.c st_pub) */
+            st_sec_t s = st_pub;
+            st_num("STAT seq=", st_seq);
+            st_num(" play=", s.play);
+            st_num(" pk=", s.pk);
+            st_num(" at=", s.at);
+            st_put(" trk=");
+            for (k = 0; k < NTRK; k++)
+                st_num(k ? "," : "", s.trk[k]);
+            st_num(" ev=", s.trk[NTRK]);
+            st_num(" verb=", s.trk[NTRK + 1u]);
+            st_num(" out=", s.trk[NTRK + 2u]);
+            st_num(" mst=", s.mst);
+            st_num(" t5=", s.t5);
+            st_num(" over=", s.over);
+            st_num(" late=", s.late);
+            st_num(" cuts=", s.cuts);
+            st_num(" cpu=", s.cpu);
+            st_put(" mach=");
+            for (k = 0; k < NTRK; k++) {
+                st_put(k ? "," : "");
+                st_put(MACHINES[trk_mach(&trk[k])].pill);
+            }
+#if FELUCCA_CPU2
+            st_num(" c1=", fm1_c1_on);                /* TEST: the second core: on, blocks it took parts of, */
+            st_num(" c1blk=", c1_blocks);              /* why it stopped (1 misread, 2 late), its misreads, the */
+            st_num(" gave=", fm1_c1_gave_up);          /* longest wait for it (us), the supply (7 / 15 = stock) */
+            st_num(" bad=", fm1_c1_mb.bad);
+            st_num(" wmax=", fm1_c1_wait_max / FM1_TICKS_PER_US);
+            st_num(" vdc14=", c1_vdc14);
+            st_num(" sysvdd=", c1_sysvdd);
+            st_num(" bar=", c1_bar.barred);
+            st_put(" cost=");
+            for (k = 0; k < NTRK; k++)
+                st_num(k ? "," : "", part_cost[k]);
+#endif
+            st_put("\n");
+        } else if (c == 'H') {                          /* where in the bar the overloads were (1/16s) */
+            st_put("HIST");
+            for (k = 0; k < 16u; k++)
+                st_num(" ", st_hist[k]);
+            st_put("\n");
+        } else if (c == 'h') {
+            for (k = 0; k < 16u; k++)
+                st_hist[k] = 0;
+        }
         ci_r++;
     }
 }

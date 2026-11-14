@@ -55,16 +55,38 @@ volatile uint32_t audio_peak_pct, audio_shed_n;   /* TEST: shown on the CLOCK pa
 static uint32_t pk_cur, pk_n;
 volatile uint8_t audio_trk_pk[NTRK];                   /* TEST: each track's busiest half of the last second, % */
 static uint8_t trk_pk_cur[NTRK];
+/* TEST: the USB serial port's stats (felucca.c cdc_task: 'P' = the last second, 'H' = where in the bar the overloads
+ * were, 'h' clears that). The worst half of each second: its %, each track's, the rest (master FX), TIMER5 nested */
+typedef struct { uint32_t pk, at, trk[ST_N], mst, t5, over, late, cuts, cpu, play; } st_sec_t;
+static st_sec_t st_cur __attribute__((section(".noinit"))), st_pub __attribute__((section(".noinit")));   /* (RAM is full: the noinit area, cleared in audio_init) */
+static volatile uint32_t st_seq;
+static uint32_t st_hist[16] __attribute__((section(".noinit"))), st_late0 __attribute__((section(".noinit"))),
+    st_cuts0 __attribute__((section(".noinit")));
 static __attribute__((noinline)) uint32_t shed_check(uint32_t all)
 {
-    uint32_t pct = all * 100u / (SHED_TICKS * 100u / 85u), k;
+    uint32_t pct = all * 100u / (SHED_TICKS * 100u / 85u), k, sum = 0, c[ST_N];
     if (pct > pk_cur)
         pk_cur = pct;
-    for (k = 0; k < NTRK; k++) {
-        uint32_t c = audio_trk_acc[k] * 100u / (SHED_TICKS * 100u / 85u);
+    for (k = 0; k < ST_N; k++) {
+        c[k] = audio_trk_acc[k] * 100u / (SHED_TICKS * 100u / 85u);
         audio_trk_acc[k] = 0;
-        if (c > trk_pk_cur[k])
-            trk_pk_cur[k] = (uint8_t)(c > 255u ? 255u : c);
+        sum += c[k];
+        if (k < NTRK && c[k] > trk_pk_cur[k])
+            trk_pk_cur[k] = (uint8_t)(c[k] > 255u ? 255u : c[k]);
+    }
+    if (pct >= st_cur.pk) {
+        st_cur.pk = pct;
+        st_cur.at = mst_step;
+        for (k = 0; k < ST_N; k++)
+            st_cur.trk[k] = c[k];
+        st_cur.mst = pct > sum ? pct - sum : 0;
+        st_cur.t5 = t5_nested_ticks * 100u / (SHED_TICKS * 100u / 85u);
+        st_cur.play = song.playing;
+    }
+    if (all > SHED_TICKS) {
+        st_cur.over++;
+        if (song.playing)
+            st_hist[mst_step & 15u]++;
     }
     if (++pk_n >= FS / HALF_FRAMES) {                  /* each second: the busiest half of it */
         audio_peak_pct = pk_cur;
@@ -74,6 +96,14 @@ static __attribute__((noinline)) uint32_t shed_check(uint32_t all)
             audio_trk_pk[k] = trk_pk_cur[k];
             trk_pk_cur[k] = 0;
         }
+        st_cur.late = felucca_dbg.late - st_late0;
+        st_late0 = felucca_dbg.late;
+        st_cur.cuts = audio_shed_n - st_cuts0;
+        st_cuts0 = audio_shed_n;
+        st_cur.cpu = song.cpu_q8 * 100u / 256u;
+        st_pub = st_cur;
+        st_seq++;
+        st_cur = (st_sec_t){0};
     }
     shed_over = (uint8_t)(shed_over << 1 | (all > SHED_TICKS));
     if ((shed_over & 3u) == 3u)
@@ -168,5 +198,11 @@ static void audio_init(void)                   /* codec and ALNK0 bring-up (fm1_
     uint32_t i;
     for (i = 0; i < 2u * HALF_WORDS; i++)
         abuf[i] = 0;
+    st_cur = (st_sec_t){0};                             /* (TEST stats: .noinit) */
+    st_pub = st_cur;
+    for (i = 0; i < 16u; i++)
+        st_hist[i] = 0;
+    st_late0 = felucca_dbg.late;
+    st_cuts0 = 0;
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);
 }

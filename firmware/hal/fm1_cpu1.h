@@ -34,6 +34,12 @@
 #define FM1_C1_CLK (*(volatile uint32_t *)0x00010008u)
 #define FM1_C1_T4 (*(volatile uint32_t *)0x10804u)       /* TIMER4, 24 MHz */
 #define FM1_C1_SYNC() __asm__ volatile("csync" ::: "memory")
+static inline uint32_t fm1_cpu_num(void)        /* the core running this: 0 or 1 */
+{
+    uint32_t c;
+    __asm__ volatile("%0 = cnum" : "=r"(c));
+    return c;
+}
 
 extern void fm1_c1_entry(void);
 extern uint32_t _c1_ustack[], _c1_sstack_top[];

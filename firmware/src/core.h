@@ -38,7 +38,8 @@
 #define NVOICE_ALL 8             /* TEST: the budget shared by all parts (was NVOICE) */
 extern volatile uint32_t audio_peak_pct, audio_shed_n;   /* TEST (audio.c): the busiest half of the last second, overload cuts */
 #define NPART 6                  /* synth parts: tracks 1..6 */
-extern uint32_t audio_trk_acc[NPART];
+#define ST_N (NPART + 3)        /* TEST: audio.c's stats: the tracks, events, delay + reverb, the rest */
+extern uint32_t audio_trk_acc[ST_N];
 extern volatile uint8_t audio_trk_pk[NPART];   /* TEST: each track's busiest half, % (shown on MIX) */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
 #define NSTEP 64
@@ -422,3 +423,9 @@ static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIME
 /* boot-loop guard (main.c): two boots in a row that die in the first 30 s -> UBOOT */
 #define BOOTGUARD_MAGIC 0x42475244u
 struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
+#if FELUCCA_CPU2
+/* SIMPLE (main.c): the second core misread or stalled since power-on: one core until power-off */
+#define C1_BAR_MAGIC 0x43314241u
+struct { uint32_t magic, barred; } c1_bar __attribute__((section(".noinit")));
+static uint8_t c1_vdc14, c1_sysvdd;   /* the supply as read back after fm1_supply_stock (USB stats) */
+#endif

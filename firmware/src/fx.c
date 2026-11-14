@@ -457,17 +457,26 @@ static AUDIO_RAM void mix_plain(track_t *t, const int32_t *b, uint32_t n, int32_
     t->peak = pk;
 }
 #ifndef BENCH_PART                                     /* TEST: each track's time in this half (audio.c audio_trk_pk) */
-uint32_t audio_trk_acc[NTRK];
-static uint32_t pt_t0, pt_cur = NTRK;
-static void part_tick(const track_t *t)
+uint32_t audio_trk_acc[ST_N];                          /* 0..5 the tracks, 6 events (note starts), 7 delay + reverb, 8 the rest */
+static uint32_t pt_t0, pt_cur = ST_N;
+static void part_mark(uint32_t k)
 {
-    uint32_t now = fm1_ticks();
-    if (pt_cur < NTRK)
+    uint32_t now;
+#ifdef C1_CORE
+    if (C1_CORE())                                      /* (the second core's parts: not timed here) */
+        return;
+#endif
+    now = fm1_ticks();
+    if (pt_cur < ST_N)
         audio_trk_acc[pt_cur] += now - pt_t0;
-    pt_cur = t ? (uint32_t)(t - trk) : NTRK;
+    pt_cur = k;
     pt_t0 = now;
 }
-#define BENCH_PART(t, k) part_tick(t)
+#define BENCH_PART(t, k) part_mark((t) ? (uint32_t)((t) - trk) : ST_N)
+#define ST_MARK(k) part_mark(k)
+#endif
+#ifndef ST_MARK
+#define ST_MARK(k)
 #endif
 static void mix_part(track_t *t, uint32_t n SM_DECL)
 {
@@ -482,8 +491,18 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     RAMCALL(sm_track)(t, n);                            /* the knobs as the sound takes them (smooth.c) */
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
 #if FELUCCA_CPU2
+#ifdef C1_TICKS
+    uint32_t c0 = C1_TICKS();
+    nr = track_render(t, b, n);
+    {                                                   /* the device: what it really took, us (both cores time
+                                                         * their own parts; the mixing after it is cheap) */
+        uint32_t us = (C1_TICKS() - c0) / FM1_TICKS_PER_US + (nr ? 2u : 0u);
+        part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(us > 65535u ? 65535u : us);
+    }
+#else
     nr = track_render(t, b, n);
     part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(nr * ENG_VCOST[t->engine % NENGINES] + (nr ? 60u : 0u));
+#endif
     if (nr)
 #else
     if (track_render(t, b, n))
@@ -598,7 +617,11 @@ static void c1_parts(uint32_t arg)                      /* arg: the parts (bit k
 
 /* which parts go to the second core: the split of the last block's costs that leaves the busier core the least; none
  * when that saves less than handing them over costs (C1_HAND) */
+#ifdef C1_TICKS
+#define C1_HAND 6u                                      /* (us: the device times the parts) */
+#else
 #define C1_HAND 40u
+#endif
 static uint32_t mix_split(void)
 {
     uint32_t m, i, best = 0, all = 0, lo;
@@ -656,6 +679,7 @@ static void mix_block(int32_t *out, uint32_t n)
     int32_t mg = MASTER_FULL;                       /* (MASTER: audio.c audio_block, at 24 bits) */
     for (i = 0; i < n; i++)
         send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
+    ST_MARK(NTRK);
     events_block(n);
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2
@@ -686,10 +710,13 @@ static void mix_block(int32_t *out, uint32_t n)
 #ifdef BENCH_PART
     BENCH_PART((track_t *)0, 0);                        /* (the rest: the master's) */
 #endif
+    ST_MARK(NTRK + 2u);
     mod_g_begin(n);                                     /* (SIMPLE: the LFOs on the master's: mod.c) */
     gain_ramp(send_d, n, &fxs_cur[0], fxs_gain[0]);     /* (SIMPLE: the FX LFOs' D.SND R.SND) */
     gain_ramp(send_r, n, &fxs_cur[1], fxs_gain[1]);
+    ST_MARK(NTRK + 1u);
     fx_buses(send_d, send_r, wet, n);
+    ST_MARK(NTRK + 2u);
     if (hl.side)
         rev_side_mix(mix_l, mix_r, n);                  /* the reverb's stereo */
     if (scope_mix)
@@ -697,6 +724,7 @@ static void mix_block(int32_t *out, uint32_t n)
     if (perf) {
         perf_master(out, n);
         mod_g_end();
+        ST_MARK(ST_N);
         return;
     }
     RAMCALL(mix_gain)(wet, mg, n);
@@ -709,6 +737,7 @@ static void mix_block(int32_t *out, uint32_t n)
             audio_heard_ms = fm1_ms;
             break;
         }
+    ST_MARK(ST_N);
     return;
     for (i = 0; i < n; i++) {
         int32_t l = mulq12r(mix_l[i] + wet[i], mg);

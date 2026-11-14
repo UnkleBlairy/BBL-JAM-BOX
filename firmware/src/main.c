@@ -444,7 +444,21 @@ static void fm1_main(void)
 #endif
     kb_boot_hold = 1;                         /* #137: no notes from the keys before the UI (seq.c keyboard_block) */
 #if FELUCCA_CPU2
+#if FELUCCA_SIMPLE
+    /* the groovebox has no MENU: the second core is on unless it misread / stalled since power-on (c1_bar, .noinit:
+     * kept over a reset, gone at power-off; nothing written to the flash on a unit that may be unstable) or the last
+     * boot failed. The supply first, as the makers' own firmwares have it (hal/fm1_sys.h fm1_supply_stock) */
+    if (c1_bar.magic != C1_BAR_MAGIC || (fm1_boot.p3_rst & 1u)) {   /* (power-on: a fresh start) */
+        c1_bar.magic = C1_BAR_MAGIC;
+        c1_bar.barred = 0;
+    }
+    if (!bootguard.failed && !c1_bar.barred) {
+        fm1_supply_stock();
+        c1_vdc14 = (uint8_t)fm1_vdc14();
+        c1_sysvdd = (uint8_t)fm1_sysvdd();
+#else
     if (!bootguard.failed && (ui_prefs2 & (PREF_CPU2_ON >> 16))) {
+#endif
         /* the second core (hal/fm1_cpu1.h; fx.c mix_block hands it parts), at power-on, before the audio and
          * the timers (started later it never reaches its entry). It starts in the chip's ROM: the PC limits open
          * meanwhile. MENU > 2ND CORE OFF (the default), a crash in the last boot's first 30 s, or no answer: it is
@@ -492,6 +506,9 @@ static void fm1_main(void)
 #if FELUCCA_CPU2
         if (*(volatile uint8_t *)&fm1_c1_gave_up && !c1_told) {   /* (the ISR's) */
             c1_told = 1;                                /* (once: ON set again afterwards stays, for the next power-on) */
+#if FELUCCA_SIMPLE
+            c1_bar.barred = 1;                          /* one core until power-off */
+#endif
             if (ui_prefs2 & (PREF_CPU2_ON >> 16)) {
                 ui_prefs2 &= (uint8_t)~(PREF_CPU2_ON >> 16);   /* core 1 misread or stopped answering on this FM-1: one core */
             }
