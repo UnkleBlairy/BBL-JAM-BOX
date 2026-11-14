@@ -153,6 +153,7 @@ typedef struct {
     int32_t step;                /* the attack's step */
     uint32_t na, n1, pre;        /* samples: of the attack, of the first decay (then d2), before it starts */
     uint32_t d, d2;              /* the decays' factors (Q32: v -= v d) */
+    uint32_t pk;                 /* its peak (Q28; 0: not playing): analog_live scales v when a knob moves it */
 } an_env_t;
 /* the prototype's env(g, t, pk, dec, at): pk, the decay and the attack in seconds (Q16) */
 static void an_env(an_env_t *e, int64_t pk, int64_t dec, int64_t at)
@@ -160,10 +161,12 @@ static void an_env(an_env_t *e, int64_t pk, int64_t dec, int64_t at)
     int64_t p28 = pk << 12;
     e->pre = 0;
     e->n1 = 0;
+    e->pk = 0;
     if (p28 <= (int64_t)AN_FLOOR) {
         e->v = 0;
         return;
     }
+    e->pk = p28 > 0x7FFFFFFF ? 0x7FFFFFFFu : (uint32_t)p28;
     e->v = AN_FLOOR;
     e->na = an_samples(at);
     e->step = (int32_t)an_div(p28 - (int64_t)AN_FLOOR, e->na);
@@ -306,6 +309,7 @@ typedef struct {
     int32_t gk;                  /* CRUSH: the knob value gq, gqi are for (-1: none yet) */
     uint32_t gq, gqi;            /* .. its step (Q16), 2^32 / step */
     uint32_t atg, ati;           /* CLAP's ATK (its bursts have no attack of their own): a gain Q30, its step; 0 none */
+    int16_t kq[6];               /* the knobs (Q8, smooth.c) the hit is set up for: analog_live */
 } an_v_t;
 static an_v_t an_v[NTRK][2] __attribute__((section(".pool")));   /* (a track plays one, the other fading out) */
 static struct { int32_t rng; } an_t[NTRK];
@@ -481,6 +485,8 @@ static void analog_note_on(track_t *t, voice_t *v)
     h->seed = (int32_t)(0x2545F491u ^ (vi * 0x9E3779B9u) ^ (uint32_t)noise32(rs));
     for (i = 0; i < 7u; i++)
         P[i] = an_x(t->p[P_E0 + i]);
+    for (i = 0; i < 6u; i++)
+        h->kq[i] = (int16_t)(clamp(t->p[P_E0 + i], 0, 127) << 8);
     P[7] = an_x(t->p[P_LN0]);
     h->pitch16 = v->pitch16;
     pf = an_exp2(((v->pitch16 - AN_NOTE * 16) << 16) / 192);   /* the key played */
@@ -541,6 +547,74 @@ static inline uint32_t an_clap_env(an_v_t *h)
     return v;
 }
 
+/* 2026-11-14, Blair: every knob moves a sounding hit, not just the next one. When a knob (Q8, smooth.c: gliding, LFOs)
+ * isn't what the hit was set up for, the machine sets up a spare hit from the knobs as they are now and the sounding
+ * one takes its settings: pitches, filter corners, decay speeds, part levels (scaling where each envelope has got to),
+ * RIM's mix, CLAP's bursts. What it has played stays: phases, filter states, how far each envelope and sweep is. An
+ * attack's step stays (ATK stretched it, analog_note_on), a part off at the hit stays off. Only while knobs move */
+static __attribute__((noinline)) void analog_live(track_t *t, an_v_t *h)
+{
+    uint32_t tr = (uint32_t)(t - trk) % NTRK;
+    an_v_t *n = h == &an_v[tr][0] ? &an_v[tr][1] : &an_v[tr][0];   /* the spare: the track's other hit slot (no RAM) */
+    int64_t P[8];
+    int16_t kq[6];
+    uint32_t i, ch = 0;
+    for (i = 0; i < 6u; i++) {
+        kq[i] = (int16_t)clamp(smq(t, SK_E0 + i), 0, 127 << 8);
+        ch |= (uint32_t)(kq[i] != h->kq[i]);
+    }
+    if (!ch || (n->owner && t->v[(n->owner - 1u) % NVOICE].active))   /* (the other hit still fading: next block) */
+        return;
+    for (i = 0; i < 6u; i++) {
+        h->kq[i] = kq[i];
+        P[i] = an_xq(kq[i]);
+    }
+    P[6] = P[7] = 0;                                  /* (DRIVE and LEVEL: analog_render's own, each block) */
+    memset(n, 0, sizeof *n);                         /* (owner 0: it stays free) */
+    n->mach = h->mach;
+    AN_VOICE[h->mach % AN_N](n, P, an_exp2(((h->pitch16 - AN_NOTE * 16) << 16) / 192), AQ(1.0));
+    for (i = 0; i < 6u; i++)
+        h->inc[i] = n->inc[i];
+    for (i = 0; i < 4u; i++) {                        /* the corners, not the states */
+        h->f[i].bl = n->f[i].bl;
+        h->f[i].bh = n->f[i].bh;
+        h->f[i].bb = n->f[i].bb;
+        h->f[i].c1 = n->f[i].c1;
+        h->f[i].c2 = n->f[i].c2;
+    }
+    for (i = 0; i < 3u; i++) {
+        an_env_t *e = &h->e[i], *f = &n->e[i];
+        if (!e->pk || !e->v)                           /* (not playing, or CLAP's bursts: their own below) */
+            continue;
+        if (!f->pk) {                                 /* the part turned off (its level knob near 0): it stops */
+            e->v = 0;
+            continue;
+        }
+        if (f->pk != e->pk) {                         /* a level knob: where it has got to, scaled */
+            int64_t v = an_div((int64_t)e->v * f->pk, e->pk);
+            e->v = v > 0x7FFFFFFF ? 0x7FFFFFFFu : v < (int64_t)AN_FLOOR ? AN_FLOOR : (uint32_t)v;
+            e->step = (int32_t)an_div((int64_t)e->step * f->pk, e->pk);
+            e->pk = f->pk;
+        }
+        if (e->n1) {                                  /* (COWBELL: still in its first decay) */
+            e->d = f->d;
+            e->d2 = f->d2;
+        } else {
+            e->d = e->d2 = f->d2;
+        }
+    }
+    h->sw.d = n->sw.d;                                /* the sweep's speed (its start is played) */
+    h->g0 = n->g0;
+    h->g1 = n->g1;
+    if (h->mach == AN_CLAP) {
+        h->bn = n->bn;
+        h->bd = n->bd;
+        h->btail = n->btail;
+        if (n->nb > h->b)
+            h->nb = n->nb;
+    }
+}
+
 static inline int32_t an_g(int32_t s, uint32_t e) { return (int32_t)(((int64_t)s * e) >> 28); }   /* s x env (Q28), every bit */
 static inline int32_t an_sq(uint32_t ph) { return ((int32_t)ph >> 31) | 1; }   /* a square, -1 / +1 */
 
@@ -553,6 +627,7 @@ static void analog_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     int64_t g, dr, pr;
     if (!hp)
         return;
+    analog_live(t, hp);                               /* (a knob moved: the sounding hit follows) */
     hv = *hp;
     trim = (VOICE_FS * AN_TRIM[h->mach % AN_N]) >> 12;  /* (after the copy: before it, h is the last hit rendered) */
     /* the track chain for this block (applyFx): CRUSH, DRIVE, LEVEL */
