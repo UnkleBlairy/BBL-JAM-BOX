@@ -5,7 +5,7 @@
  * Every knob that moves smoothly reaches the sound through here, as a Q8 value (256 in-betweens a step: smq / smg):
  *   - its stored value glides to each new one at the pace it is being turned: the time between the last two turns
  *     of that knob (sm_turn stamps them, before the value is written), so a steady turn is one straight line, a slow
- *     turn as smooth as a fast one. The first click of a turn glides SM_FIRST_MS; then 1.5 x the averaged pace (SM_MIN_MS .. SM_LONG_MS). A change no hand made (a lock,
+ *     turn as smooth as a fast one. The first click of a turn glides SM_FIRST_MS; then the averaged pace (SM_MIN_MS .. SM_LONG_MS). A change no hand made (a lock,
  *     a sound loaded, a reset) only de-clicks: SM_SNAP_MS. Macros, faders, the crossfader and MIDI CCs stamp too
  *   - the LFOs and the matrix (mod.c) add their offset on top at Q8, not rounded to whole steps
  * The engines read smq() where they used t->p (the integer stays for the screen, saves, locks: nothing else changes).
@@ -29,11 +29,11 @@ static const uint8_t SM_GID[SKG_N] = {G_MIDI, G_SYNC, G_CRATE, G_CDEPTH, G_INFO,
 _Static_assert(G_A_TYP + 13 == G_A_REV, "SM_GID: ALL's knobs");
 
 #define SM_SNAP_MS 3u      /* a change no hand made: just no click */
-#define SM_FIRST_MS 300u   /* the first click of a turn (we can't know when the next comes: a pot's pace) */
+#define SM_FIRST_MS 100u   /* the first click of a turn (we can't know when the next comes: a pot's pace) */
 #define SM_TURN_MS 2000u   /* clicks further apart than this are a new turn (Blair turns the Elite's knobs very slowly) */
 #define SM_HAND_MS 300u    /* a change this soon after a stamp is a hand's */
 #define SM_MIN_MS 40u      /* a hand's glide at the least: clicks arrive unevenly (the main loop draws between reads) */
-#define SM_LONG_MS 3000u   /* .. at the most */
+#define SM_LONG_MS 400u    /* .. at the most (Blair 2026-11-14: 3 s lagged far behind the knob) */
 typedef struct {
     int32_t v;             /* the stored value gliding (Q16); its step a block: what's left / the blocks left (no stored
                             * step: 4 bytes a slot, the Elite's RAM) */
@@ -97,8 +97,7 @@ static inline __attribute__((always_inline)) void sm_step(sm_s *s, int32_t base,
             ms = SM_SNAP_MS;
         else if (!ms)
             ms = SM_FIRST_MS;
-        else {                                          /* 1.5 clicks long: the glides overlap, never stop and wait */
-            ms = ms * 3u / 2u;
+        else {                                          /* a click long (1.5 lagged behind the knob, Blair 2026-11-14) */
             ms = ms < SM_MIN_MS ? SM_MIN_MS : ms > SM_LONG_MS ? SM_LONG_MS : ms;
         }
         bl = ms * (uint32_t)(FS / 1000) / nb;
