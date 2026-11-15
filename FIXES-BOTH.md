@@ -33,8 +33,8 @@ measured on the Elite, nothing wrong reported, but not checked on its own; **not
   run during the next block, on core 1 alongside its tracks (or on core 0 with one core), so core 0 no longer does
   them after the tracks. The same echoes and reverb, sample for sample, 32 samples (0.7 ms) later (checked on the
   computer: 3 s, six tracks, reverb / delay knobs turning, FX LFOs on R.CLK and R.OUT). No memory added (the sends
-  wait in the buffers the buses write into). Core 1's split now counts the buses' cost. Built for both; not yet
-  measured on either device.
+  wait in the buffers the buses write into). Core 1's split now counts the buses' cost. FM-1 measured 2026-11-15
+  (808s + sampler + MONO + FM SYN): worst moments 69-82 % (were 74-90), no overloads, no cuts. Elite: not yet measured.
 
 ## Waiting to go to the FM-1 (main)
 
