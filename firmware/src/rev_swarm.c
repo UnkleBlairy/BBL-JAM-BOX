@@ -395,11 +395,10 @@ static void sw_block(void)
     }
 }
 
+/* (fx.c: sw_block as the block is taken, bus_take; the samples a block later, maybe on the second core) */
 static __attribute__((noinline)) void rev_swarm(const int32_t *rev_in, int32_t *out, uint32_t n)
 {
-    sw_block();
     RAMCALL(sw_run)(rev_in, out, n);
-    hl.side = 1;
 }
 static void rev_swarm_clear(void)
 {

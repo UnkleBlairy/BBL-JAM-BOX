@@ -6,6 +6,8 @@
 #include <stdio.h>
 static FILE *pref; static void bench_pre(int l,int r);
 #define BENCH_TAP(l, r) bench_pre(l, r)
+static FILE *busf; static void bus_tap(const int *w,const int *sd,unsigned n){ if(busf){ for(unsigned i=0;i<n;i++){ fwrite(&w[i],4,1,busf); fwrite(&sd[i],4,1,busf);} } }
+#define BUS_TAP(w, sd, n) bus_tap(w, sd, n)
 #include "felucca_web.c"
 #ifndef SMOOTH_ON
 static void sm_turn(const int16_t *v){ (void)v; }   /* (a build before smooth.c) */
@@ -22,6 +24,8 @@ int main(int argc,char**argv){
   web_boot(); run(4000);
   for(int a=1;a<argc;a++){ char *s=argv[a];
     if(!strncmp(s,"rec:",4)) recf=fopen(s+4,"wb");
+    else if(!strncmp(s,"bus:",4)) busf=fopen(s+4,"wb");   /* the buses' wet and stereo side, int32 pairs, from here on */
+    else if(!strcmp(s,"busstop")) { fclose(busf); busf=0; }
     else if(!strncmp(s,"bwav:",5)) { char fn[256],fp[260]; double ms; sscanf(s+5,"%255[^,],%lf",fn,&ms); snprintf(fp,sizeof fp,"%s.pre",fn); FILE *f=fopen(fn,"wb"); pref=fopen(fp,"wb"); for(int b=0;b<(int)(ms*44.1/128);b++){ web_render(128); for(int k=0;k<128;k++){ fwrite(&out_l[k],4,1,f); fwrite(&out_r[k],4,1,f);} } fclose(f); fclose(pref); pref=0; }   /* bench: ms of stereo float32 after the output stage, and F.pre: the mix before it (Q15 as float) */
     else if(!strncmp(s,"master:",7)) web_master((uint32_t)atoi(s+7));   /* MASTER pot 0..1023 */
     else if(!strncmp(s,"non:",4)) { int c,n,v; sscanf(s+4,"%d,%d,%d",&c,&n,&v); web_midi(0x90|(c&15),n,v); }   /* note on, channel 0..15 (no time passes) */

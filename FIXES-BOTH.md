@@ -27,6 +27,15 @@ measured on the Elite, nothing wrong reported, but not checked on its own; **not
   single moments, no cuts (cutting needs two in a row over 85 %). Both machines are at the edge with the sampler:
   next idea (waiting for Blair's yes) = the reverb and delay on core 1, for both.
 
+## Both machines (2026-11-15)
+
+- [ ] **Reverb and delay on the second core** (fx.c bus_take / bus_keep / bus_run). Each block's reverb and delay now
+  run during the next block, on core 1 alongside its tracks (or on core 0 with one core), so core 0 no longer does
+  them after the tracks. The same echoes and reverb, sample for sample, 32 samples (0.7 ms) later (checked on the
+  computer: 3 s, six tracks, reverb / delay knobs turning, FX LFOs on R.CLK and R.OUT). No memory added (the sends
+  wait in the buffers the buses write into). Core 1's split now counts the buses' cost. Built for both; not yet
+  measured on either device.
+
 ## Waiting to go to the FM-1 (main)
 
 Bug fixes

@@ -244,25 +244,31 @@ static void gain_ramp(int32_t *buf, uint32_t n, int32_t *cur, int32_t to)
     }
     *cur = to;
 }
+/* The buses run one block behind (2026-11-15, for both cores' sake): bus_take keeps the delay's and reverb's settings
+ * for the block (the knobs, their glides, the LFOs: read where fx_buses always ran), and as the block ends bus_keep
+ * parks its sends in wet (the delay's) and rev_side (the reverb's), whose own use is over by then; the next block
+ * renders them there (bus_run: fx_buses, each sample read before its place is written), on the second core while the
+ * first renders the parts, or on this one. So the delay and the reverb are what they were, sample for sample, one
+ * block (CTL, 0.7 ms) later, and no memory is added. The render touches only the buses' own state (dly_buf, fx, sw,
+ * fxs_cur[2..3], hl.sd, wet) */
+static struct {
+    int32_t dtarget, fb, col, hpk, g2, g3;              /* the delay's settings, D.OUT's and R.OUT's gains */
+    uint32_t n;                                         /* the samples parked (0: nothing to render) */
+} bus __attribute__((section(".pool")));                /* (zeroed at boot: main.c) */
 /* PLAY twice (seq.c PANIC_ALL): the delay, the reverb and the comb emptied (audio side, between blocks) */
 static void fx_panic(void)
 {
     memset(dly_buf, 0, sizeof dly_buf);
     rev_swarm_clear();
+    bus.n = 0;                                          /* (the block taken: not into the emptied buses) */
     memset(mfx_cb, 0, sizeof mfx_cb);
 }
 static int32_t fxs_cur[4] = {32767, 32767, 32767, 32767}, amp_cur = 32767, amp_cr = 32767;   /* (mod.c fxs_gain's, AMP's, as the last block ended) */
 static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
                      uint32_t n)
 {
-    uint32_t i, dl = delay_samples();
-    int32_t fb = (clamp(smg(SKG_DFDBK), 0, 127 << 8) * 260) >> 8, col, hpk;   /* (smooth.c: Q8) */
-    int32_t dtarget = delay_q8();
-    {   /* TONE: 64 the dub echo, below it the repeats go darker (a low-pass), above it thinner (a high-pass) */
-        int32_t tn = clamp(smg(SKG_DTONE), 0, 127 << 8) - (64 << 8);
-        col = tn < 0 ? 14000 - ((-tn * 180) >> 8) : 14000 + ((tn * 127) >> 8);
-        hpk = tn > 0 ? 700 + ((tn * 130) >> 8) : 700;
-    }
+    uint32_t i, dl;
+    const int32_t fb = bus.fb, col = bus.col, hpk = bus.hpk, dtarget = bus.dtarget;
 #define SIMPLE_DT(dl) (fx.dly_cur)
     int32_t dmix = 90 * 258;                            /* (the delay's level; G_DMIX is the reverb's SMEAR now) */
     int32_t rt;
@@ -304,10 +310,9 @@ static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
         y += mulq15(x << 1, dmix);
         wet[i] = y;
     }
-    hl.side = 0;
     (void)rt;
-    gain_ramp(wet, n, &fxs_cur[2], fxs_gain[2]);        /* (SIMPLE: the FX LFOs' D.OUT: the echoes) */
-    if (fxs_gain[3] >= 32767 && fxs_cur[3] >= 32767) {
+    gain_ramp(wet, n, &fxs_cur[2], bus.g2);             /* (SIMPLE: the FX LFOs' D.OUT: the echoes) */
+    if (bus.g3 >= 32767 && fxs_cur[3] >= 32767) {
         rev_swarm(rev_in, wet, n);                      /* SIMPLE: the one reverb */
     } else {                                            /* (.. R.OUT: the reverb's own, its stereo side too) */
         static int32_t rw[CTL];
@@ -315,8 +320,8 @@ static void fx_buses(const int32_t *dly_in, const int32_t *rev_in, int32_t *wet,
         for (i = 0; i < n; i++)
             rw[i] = 0;
         rev_swarm(rev_in, rw, n);
-        gain_ramp(rev_side, n, &c, fxs_gain[3]);
-        gain_ramp(rw, n, &fxs_cur[3], fxs_gain[3]);
+        gain_ramp(rev_side, n, &c, bus.g3);
+        gain_ramp(rw, n, &fxs_cur[3], bus.g3);
         for (i = 0; i < n; i++)
             wet[i] += rw[i];
     }
@@ -583,6 +588,48 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
     }
 }
 
+/* the block's sends and the buses' settings for it, as it ends (on this core, where fx_buses used to run) */
+static void bus_take(void)
+{
+    bus.fb = (clamp(smg(SKG_DFDBK), 0, 127 << 8) * 260) >> 8;   /* (smooth.c: Q8) */
+    bus.dtarget = delay_q8();
+    {   /* TONE: 64 the dub echo, below it the repeats go darker (a low-pass), above it thinner (a high-pass) */
+        int32_t tn = clamp(smg(SKG_DTONE), 0, 127 << 8) - (64 << 8);
+        bus.col = tn < 0 ? 14000 - ((-tn * 180) >> 8) : 14000 + ((tn * 127) >> 8);
+        bus.hpk = tn > 0 ? 700 + ((tn * 130) >> 8) : 700;
+    }
+    bus.g2 = fxs_gain[2];
+    bus.g3 = fxs_gain[3];
+    sw_block();                                         /* (the reverb's settings: rev_swarm.c) */
+}
+static void bus_keep(uint32_t n)                        /* the block's last use of wet and rev_side is over */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        wet[i] = send_d[i];
+        rev_side[i] = send_r[i];
+    }
+    bus.n = n;
+}
+#ifdef C1_TICKS
+static uint16_t bus_cost;                               /* us, the last bus_run (mix_split) */
+#endif
+/* the block taken last time into wet and rev_side (either core) */
+static void bus_run(void)
+{
+    uint32_t i;
+#ifdef C1_TICKS
+    uint32_t c0 = C1_TICKS(), us;
+#endif
+    fx_buses(wet, rev_side, wet, bus.n);                /* (in place: bus_keep) */
+    for (i = bus.n; i < CTL; i++)
+        wet[i] = rev_side[i] = 0;
+#ifdef C1_TICKS
+    us = (C1_TICKS() - c0) / FM1_TICKS_PER_US;
+    bus_cost = (uint16_t)(us > 65535u ? 65535u : us);
+#endif
+}
+
 /* ---- the second core (hal/fm1_cpu1.h; after Jangada's, github.com/zednaked/jangada, GPL-3.0) renders some of
  * the parts of each block into its own sums (mx[1]) while this core renders the others; then this core adds them in
  * and goes on (the LFOs' blocks, the FX layer, the buses, the master) as with one core. The sums are integers, so the
@@ -604,9 +651,12 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
 #endif
 static uint32_t c1_blocks;                              /* blocks the second core took parts of (console) */
 
-static void c1_parts(uint32_t arg)                      /* arg: the parts (bit k = part k) | n << 8 */
+#define C1_BUS (1u << 24)                               /* c1_parts: the buses too (bus_run) */
+static void c1_parts(uint32_t arg)                      /* arg: the parts (bit k = part k) | n << 8 | C1_BUS */
 {
-    uint32_t i, n = arg >> 8;
+    uint32_t i, n = (arg & ~C1_BUS) >> 8;
+    if (arg & C1_BUS)
+        bus_run();
     mixsum_t *sm = &mx[1];
     for (i = 0; i < n; i++)
         sm->l[i] = sm->r[i] = sm->d[i] = sm->v[i] = 0;
@@ -624,16 +674,19 @@ static void c1_parts(uint32_t arg)                      /* arg: the parts (bit k
 #endif
 static uint32_t mix_split(void)
 {
-    uint32_t m, i, best = 0, all = 0, lo;
+    uint32_t m, i, best = 0, all = 0, lo, b = 0;
+#ifdef C1_TICKS
+    b = bus_cost;                                       /* (the second core has the buses first) */
+#endif
     for (i = 0; i < NPART; i++)
         all += part_cost[i];
-    lo = all;
+    lo = (all > b ? all : b) + C1_HAND;
     for (m = 1; m < (1u << NPART) - 1u; m++) {
-        uint32_t a = 0, w;
+        uint32_t a = b, w;
         for (i = 0; i < NPART; i++)
             if (m >> i & 1u)
                 a += part_cost[i];
-        w = (a > all - a ? a : all - a) + C1_HAND;
+        w = (a > all + b - a ? a : all + b - a) + C1_HAND;
         if (w < lo) {
             lo = w;
             best = m;
@@ -683,17 +736,20 @@ static void mix_block(int32_t *out, uint32_t n)
     events_block(n);
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2
-    uint32_t m = C1_ON() ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;
-    if (m && !C1_RUN(c1_parts, m | n << 8))
-        m = 0;
+    uint32_t bn = bus.n, c1 = C1_ON(), m = c1 ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;
+    uint32_t job = m || bn ? m | n << 8 | (bn ? C1_BUS : 0u) : 0u;
+    if (job && !(c1 && C1_RUN(c1_parts, job)))
+        job = m = 0;
     c1_blocks += m != 0;
+    if (bn && !(job & C1_BUS))
+        bus_run();                                      /* (one core: the buses here, the same order) */
     for (i = 0; i < NPART; i++)
         if (!(m >> i & 1u))
             mix_part(&trk[i], n, &mx[0]);
+    if (job && C1_WAIT())                               /* it stopped answering (held from now on): its work here */
+        c1_parts(job);
     if (m) {
         const mixsum_t *sm = &mx[1];
-        if (C1_WAIT())                                  /* it stopped answering (held from now on): its parts here */
-            c1_parts(m | n << 8);
         for (i = 0; i < n; i++) {
             mix_l[i] += sm->l[i];
             mix_r[i] += sm->r[i];
@@ -704,8 +760,19 @@ static void mix_block(int32_t *out, uint32_t n)
     for (i = 0; i < NPART; i++)                         /* the LFOs' blocks, part by part (voice.c) */
         track_lfo_end(&trk[i]);
 #else
+    uint32_t bn = bus.n;
+    if (bn)
+        bus_run();
     for (i = 0; i < NPART; i++)                         /* (one core: as 1.6) */
         mix_part(&trk[i], n);
+#endif
+    hl.side = bn != 0;                                  /* (wet, rev_side: the block taken last time) */
+    if (!bn)
+        for (i = 0; i < n; i++)
+            wet[i] = 0;
+#ifdef BUS_TAP
+    if (bn)
+        BUS_TAP(wet, rev_side, n);                      /* (tools/emu_shot.c: the buses' output, to compare) */
 #endif
 #ifdef BENCH_PART
     BENCH_PART((track_t *)0, 0);                        /* (the rest: the master's) */
@@ -715,7 +782,7 @@ static void mix_block(int32_t *out, uint32_t n)
     gain_ramp(send_d, n, &fxs_cur[0], fxs_gain[0]);     /* (SIMPLE: the FX LFOs' D.SND R.SND) */
     gain_ramp(send_r, n, &fxs_cur[1], fxs_gain[1]);
     ST_MARK(NTRK + 1u);
-    fx_buses(send_d, send_r, wet, n);
+    bus_take();                                         /* (rendered next block: bus_run) */
     ST_MARK(NTRK + 2u);
     if (hl.side)
         rev_side_mix(mix_l, mix_r, n);                  /* the reverb's stereo */
@@ -724,6 +791,7 @@ static void mix_block(int32_t *out, uint32_t n)
     if (perf) {
         perf_master(out, n);
         mod_g_end();
+        bus_keep(n);
         ST_MARK(ST_N);
         return;
     }
@@ -737,6 +805,7 @@ static void mix_block(int32_t *out, uint32_t n)
             audio_heard_ms = fm1_ms;
             break;
         }
+    bus_keep(n);
     ST_MARK(ST_N);
     return;
     for (i = 0; i < n; i++) {
