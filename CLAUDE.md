@@ -323,6 +323,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - PITCH (semitones, -24..+24; P_TRANS, so no new id and old saves load): FM SYN's TUNE page KNOB 2, the sampler's OSC 1
   KNOB 1 (replaced its old fine PITCH; E0 is ignored). Set as each note starts, then follows the knob live while it sounds
   (voice.c voice_tr, v->ptr; Blair 2026-11-14: every knob moves a sounding note); it locks per step/key. Drums use TUNE. TRN no longer moves the keys (KB_TRN).
+- Second core ON on the FM-1 and the Elite (Blair, 2026-11-15: the voices need it; main.c, hal/fm1_sys.h fm1_supply_stock):
+  the supply raised to M-VAVE's own level first (VDC14 7, SYSVDD 15), a misread = one core till power-off. CPU stats over USB only.
 - Name: BBL JAM BOX (Blair = blairysbeatlab). "FM-1" only says what it runs on. Splash: Blair's logo
   (assets/logo/MEE.jpg, tools/gen_splash_logo.py), "BBL JAM BOX v0.1-beta", "BASED ON FELUCCA". The logo is
   not under the GPL. The site's package is bbl-jam-box-X.Y.fwsc.

@@ -483,8 +483,6 @@ static void gb_fill(gb_view_t *v)
                 param_format(&TP[sp ? P_PAN : P_LEVEL], t->p[sp ? P_PAN : P_LEVEL], v->val[k], &u);
                 v->vshow |= (uint8_t)(1u << k);
             }
-            fmt_int(v->val[k], (int32_t)audio_trk_pk[tk]);   /* TEST: the track's busiest moment, % of the time there is */
-            v->vshow |= (uint8_t)(1u << k);
             if (t->p[P_MUTE])
                 v->vmute |= (uint8_t)(1u << k);
             v->ratio[k] = (int16_t)(RATIO(&TP[P_PAN], t->p[P_PAN]) < 0 ? 0 : RATIO(&TP[P_PAN], t->p[P_PAN]));
@@ -721,14 +719,6 @@ static void gb_fill(gb_view_t *v)
         v->val[3][i + 1u] = 0;
         v->ratio[3] = (int16_t)(c * 10u);
         v->mask |= 8u;
-        c = audio_peak_pct > 999u ? 999u : audio_peak_pct;      /* TEST: knob 3 = the busiest moment, knob 2 = overload cuts */
-        str_cpy(v->lab[2], "PEAK", sizeof v->lab[2]);
-        fmt_int(v->val[2], (int32_t)c);
-        v->ratio[2] = (int16_t)(c > 100u ? 1000 : c * 10u);
-        str_cpy(v->lab[1], "CUTS", sizeof v->lab[1]);
-        fmt_int(v->val[1], (int32_t)(audio_shed_n > 9999u ? 9999u : audio_shed_n));
-        v->ratio[1] = 0;
-        v->mask |= 6u;
     }
 }
 

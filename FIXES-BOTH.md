@@ -11,18 +11,14 @@ doesn't change.
 Elite status: **confirmed** = Blair tried it on the Elite and said it works; **ran** = in a build Blair played or
 measured on the Elite, nothing wrong reported, but not checked on its own; **not checked** = no record of a try.
 
-## Hold back from the FM-1
+## Second core and test readouts (2026-11-15)
 
-- [ ] **Second core** (3828514). Only tested on the Elite: 0 misreads in ~2 min of a busy loop, worst moments 72-106 %
-  (one core: 95-125), 1 cut in 90 s. As written it turns the second core ON for the FM-1 too (FELUCCA_SIMPLE builds
-  start core 1 by default, after raising the chip's supply to the makers' level, hal/fm1_sys.h fm1_supply_stock).
-  The second core crashed Blair's FM-1 on 2026-11-02 (at the lower supply). Before the FM-1 gets it: an FM-1 test of
-  its own, and a longer jam on the Elite. Until then the FM-1 build should keep one core. The commit also carries the
-  USB load stats (tools/elite_stats.ps1).
-- [ ] **CPU test readouts** (4070d58, under the message "how we work: Claude does the testing"). Not guarded by board:
-  on the FM-1 too, the CLOCK page's 2nd and 3rd dials would show CUTS and PEAK in place of SWING and the clock source
-  (the knobs still change those, the screen hides them). Leave out of the FM-1, or take out on both once measuring is
-  done. Its CLAUDE.md part is split off: branch split/4070d58-docs.
+- [x] **Second core on for both** (3828514; Blair: the voices need it). At start-up the chip's supply goes up to the
+  level M-VAVE's own FM-1 firmware (V15) and the Elite's set (VDC14 7, SYSVDD 15, the 1.4 V rail first, a step per
+  100 us; fc79's reading of V15, charlesvestal/fm1-x0x#21, #10), then core 1 starts. A misread = one core until
+  power-off; a crash in the first 30 s = one core at the next start.
+- [x] CPU test readouts off the screen (they covered CLOCK's SWING and clock dials, and the Elite's MIX faders); the
+  USB stats stay.
 
 ## Waiting to go to the FM-1 (main)
 
