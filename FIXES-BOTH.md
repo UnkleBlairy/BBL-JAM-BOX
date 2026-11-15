@@ -20,6 +20,13 @@ measured on the Elite, nothing wrong reported, but not checked on its own; **not
 - [x] CPU test readouts off the screen (they covered CLOCK's SWING and clock dials, and the Elite's MIX faders); the
   USB stats stay.
 
+## Findings on the FM-1 (2026-11-15), for the Elite too
+
+- Second core on the FM-1: the supply reads back 7 / 15, no misreads. Busy patterns read over USB (its serial port):
+  all FM 65-76 % at worst; four 808s + MONO + FM SYN up to 84 %; 808s + the sampler + MONO + FM SYN up to 90 % for
+  single moments, no cuts (cutting needs two in a row over 85 %). Both machines are at the edge with the sampler:
+  next idea (waiting for Blair's yes) = the reverb and delay on core 1, for both.
+
 ## Waiting to go to the FM-1 (main)
 
 Bug fixes
