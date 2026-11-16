@@ -13,7 +13,7 @@ Who has what. `CHANGELOG.md` is the friendly version for users; this is the behi
 
 ## Who has what now
 
-- **Members:** 0.9 beta (FM-1 and, for the first time, the SMK-37 Elite)
+- **Members:** 0.9 beta
 - **Public:** 0.6.1 beta, out 2026-11-06
 
 ## The releases
@@ -27,7 +27,7 @@ Who has what. `CHANGELOG.md` is the friendly version for users; this is the behi
 | 0.5 beta | Members | 2026-11-04 | FM-1_905 | DEST knobs skip dead options, Samples page playhead and loop | Newer FM-1 saves, LFO buzz on VOL / PAN, saved step notes, OCT- twice to clear, Samples page "stopped answering" |
 | 0.6 beta | Members | 2026-11-05 | FM-1_906 | SCRUB, crossfader, CRUSH, BBL Fader app | Stuck on MONO, sequencer arp, 808 levels, leaving ACID |
 | 0.6.1 beta | Public, offered to members | 2026-11-06 | FM-1_906 | Same as 0.6 | Cleaner sound: the mix keeps its detail, FM SYN's stepped noise, MONO's false tones |
-| 0.9 beta | Members | 2026-11-16 | FM-1_909, SMK-37 Elite_909 | Slides, VERB reverb, ALL, FX LFOs, live knobs, knob smoothing, MIX meters, second core, manual, first Elite build | Cleaner output and mix, no pops on saves, FM SYN MIX clicks, FM PERC DC |
+| 0.9 beta | Members | 2026-11-16 | FM-1_909 | Slides, VERB reverb, ALL, FX LFOs, live knobs, knob smoothing, MIX meters, second core, manual | Cleaner output and mix, no pops on saves, FM SYN MIX clicks, FM PERC DC |
 
 Public users jump from 0.2 to 0.6.1, so the public changelog has to cover 0.3 to 0.6 as well.
 

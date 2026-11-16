@@ -3,7 +3,7 @@
 ## 0.9 beta (2026-11-16, members)
 
 The big one before version 1: slides, a new reverb, the ALL controls, a much cleaner and smoother sound, a second
-processor core, and a manual. The first build for the M-VAVE SMK-37 Elite comes with it.
+processor core, and a manual. The SMK-37 Elite build follows soon.
 
 ### New
 - **A manual** (BBL-JAM-BOX-manual.html in this folder: open it in your browser): a walk-through from switching on to a full jam, with
