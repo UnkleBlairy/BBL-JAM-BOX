@@ -55,5 +55,28 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
 {
     if (!FL_STORE_OK(off, n))                   /* only inside the storage areas */
         return -8;
+#if BOARD_SMK37
     return fl_write(off, src, n);
+#else
+    {   /* as st_erase: each page's write stops the LED scan (~1 ms, IRQs off) with one column lit at full duty, so a
+         * save (the last jam: ~30 pages) flickered the panel; dark rows for that moment can't be seen (Blair 2026-11-16) */
+        const uint8_t *s = (const uint8_t *)src;
+        while (n) {
+            uint32_t chunk = 256u - (off & 0xFFu), took, f;
+            int rc;
+            if (chunk > n)
+                chunk = n;
+            f = irq_save();
+            fm1__led_lines(0);
+            rc = FL_FAR(fl_prog_ram)(off, s, chunk, &took);
+            irq_restore(f);
+            if (rc)
+                return rc;
+            off += chunk;
+            s += chunk;
+            n -= chunk;
+        }
+        return 0;
+    }
+#endif
 }

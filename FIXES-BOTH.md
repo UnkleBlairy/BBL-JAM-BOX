@@ -115,3 +115,6 @@ the CPU test readouts (above).
 
 - [x] **Sampler starts on slot 1 (S01) on every track** (Blair; was track n = slot n, so track 4 showed S04). ui.c
   machine_defaults_p. Shared code, both builds. Not yet checked on either machine.
+- [x] **No flicker of the key lights when the last jam (or any save) writes** (FM-1 only: storage_hw.c st_prog turns
+  the LED rows off during each page write, as the erase already did; the Elite's lights are latched, no scan to stop).
+  A patron was confused by it. Not yet checked on the FM-1.
