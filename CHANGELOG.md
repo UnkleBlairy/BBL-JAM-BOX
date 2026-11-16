@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.9 beta (2026-11-16, members)
+
+The big one before version 1: slides, a new reverb, the ALL controls, a much cleaner and smoother sound, a second
+processor core, and a manual. The first build for the M-VAVE SMK-37 Elite comes with it.
+
+### New
+- **A manual** (manual.html in this folder, and on the website): a walk-through from switching on to a full jam, with
+  real screens, a clickable FM-1 that lights up every key combo, and a glossary you can tap from anywhere.
+- **Slides.** In SEQ mode hold two steps for half a second: the slide menu. TYPE (PITCH, PARAM or BOTH), CURVE and MODE.
+  Notes glide, locked knobs glide from one step's lock to the other's, and chords glide note by note.
+- **A new reverb, VERB**, in place of QUAD: CLOCK (slow and warped down low, a metallic pitched ring up top), FDBK
+  (127 = HOLD), FILT (darker or thinner on every repeat) and SMEAR (clear echoes to a wash). Old kits load as a reverb.
+- **ALL**: the FX track's white pages. One knob moves PITCH, FM, DRIVE, CRUSH, the envelope, the filter or the sends on
+  every track at once. Hold black key 7 + a track key to leave a track out.
+- **The FX track** holds everything master now (delay, reverb, comb, DJ, AMP, ALL), with **two FX LFOs** that can duck
+  the sends, pump the whole mix or move any effect.
+- **Every knob moves a sounding note**: 808 hits follow TUNE, DECAY, TONE.. while they ring, PITCH follows the knob.
+- **Knobs glide**: no more steps or zipper noise when you turn the filter, levels, FM amounts and the rest.
+- **MIX level meters**: each track's live level, yellow to red, with a white line for its VOL.
+- **Save the last jam by hand**: hold SAVE + OCT+.
+- **A fresh start** (power-on or CLEAR ALL) now gives kick, snare, hat, sampler, MONO and FM synth.
+- **A filter on every machine**, the MS-20-style one. The 808s get ATK and DEC on their ENV page.
+- **Sound pages rearranged**: knobs that work together sit together, PITCH or TUNE always first.
+- From your reports: FM SD has a cleaner start, FM PERC's knobs are called FM and FMDEC, FM HH and FM CYM have a NOIS
+  knob (0 = the metal alone), 808 RIM rings longer, 808 TOM's noise can be heard, the FM kick sits lower (~49 Hz).
+
+### Fixes and sound
+- **A cleaner sound all through**: more detail in the mix, the 808 voices and the filter, a gentle limiter at the
+  output instead of saturation on everything, and MASTER after it, so quiet tails stay clean at any volume.
+- **The second processor core is on**, with the reverb and delay running there: busy beats have room to spare, so no
+  more pops on beat 1.
+- **Saving no longer cuts the reverb or delay** with a pop: saves wait for the tails to die.
+- FM SYN's MIX no longer clicks when turned. FM PERC no longer pushes the speaker off centre.
+- 808 CRUSH is bit reduction only (cleaner steps).
+- The sampler starts on slot S01. No light flicker while saving. PERF's keys only light the macros.
+
+Your saved sounds, kits and samples stay. Kits saved before load their reverb as CLOCK 90, FDBK 60, FILT 0, SMEAR 90.
+
 ## 0.6.1 beta (2026-11-06)
 
 The same features as 0.6, with a much cleaner sound. If you're coming from 0.2, the sections below cover everything
