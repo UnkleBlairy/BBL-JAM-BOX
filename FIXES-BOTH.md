@@ -123,3 +123,6 @@ the CPU test readouts (above).
 - [x] **MIX pages: level meters instead of VOL numbers** (Blair; ui_gb.c gb_meters, mt_*). Live level after VOL from
   fx.c t->peak (yellow / orange / red), a white line = the VOL. FM-1: in place of the VOL dials; Elite: in place of the
   fader icons. Checked in emu_shot (FM-1 layout); confirmed on the Elite by Blair 2026-11-16, FM-1 not yet seen.
+- Elite read of the reverb + delay on core 1 (2026-11-16, build 2937203; 8BD 8SD 8HH MONO MONO FMSYN, 30 s): second core
+  fine (bad 0, gave 0, supply 7 / 15), cuts 0, late 0, worst half 62-86 % (one single over 85), verb on core 0 0-2 %.
+  Before the move the Elite read up to 106 % with a cut and late blocks. Sampler not in this pattern.
