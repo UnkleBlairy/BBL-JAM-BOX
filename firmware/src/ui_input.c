@@ -731,7 +731,8 @@ static uint32_t key_leds(uint32_t *br)                 /* (*br: a layer's keys t
     c = gbsv_keys_on() ? gbsv_leds() : steps_on() ? sgrid_leds(br) : par_on() ? par_leds() | (fm1_in.notes & ~kb_layer) :
         kit_on() ? kit_leds() | (fm1_in.notes & ~kb_layer) :
         acid_kon() ? acid_leds(br) :
-                 (fm1_in.notes & ~kb_layer) | play_leds() | step_leds() | (pm_page() ? pm_leds() : 0u);
+                 pm_page() ? (fm1_in.notes & ~kb_layer) | pm_leds() :   /* PERF: the macros only, not the track's notes (Blair) */
+                 (fm1_in.notes & ~kb_layer) | play_leds() | step_leds();
     if (FELUCCA_SIMPLE && fxl_sel && song.grid == 1u && (fm1_in.notes & key7_bit())) {   /* black key 7 held: the tracks that follow ALL lit */
         uint32_t k;
         c &= ~trk_keys(0);

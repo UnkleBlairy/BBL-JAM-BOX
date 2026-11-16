@@ -118,3 +118,5 @@ the CPU test readouts (above).
 - [x] **No flicker of the key lights when the last jam (or any save) writes** (FM-1 only: storage_hw.c st_prog turns
   the LED rows off during each page write, as the erase already did; the Elite's lights are latched, no scan to stop).
   A patron was confused by it. Not yet checked on the FM-1.
+- [x] **PERF: the keys show only the macros**, no more the selected track's sequencer / arp notes (ui_input.c
+  key_leds; Blair). Shared code, both builds. Not yet checked on either machine.
