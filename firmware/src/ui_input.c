@@ -168,6 +168,8 @@ static void cla_clear(int all)
             fm1_irq_on();
             set_engine_of(t, ENGI_DIGITAL);
             apply_preset_to(t, TRK_DEF[a]);
+            if (a == TRK_SMPL)
+                machine_set(t, MACH_SMPL);
             acid_reset(&acid[a]);                       /* (ACID off, its stages back) */
             lastc[a] = 0;                               /* (new steps: middle C again) */
         }

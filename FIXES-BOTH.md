@@ -133,3 +133,6 @@ the CPU test readouts (above).
   emulator screens; make_site.py puts it at webapp/manual/ on the FM-1 site). Screens from tools/manual_shots (emu_shot,
   FM-1 layout). Printed button names (FX = sound pages, EDIT = effects). Elite: needs its own copy later (its controls by
   position, faders, pads, MIX 1-4 pages); the chapters and glossary carry over.
+- [x] Track 4 starts as the sampler (SMPL) at power-on and after CLEAR ALL, as the manual tells it (engines.c TRK_SMPL;
+  main.c felucca_init, ui_input.c CLEAR ALL). Both machines (shared code), both built; checked in emu_shot (FM-1 layout).
+  A saved last jam still comes back as it was.
