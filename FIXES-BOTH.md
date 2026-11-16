@@ -120,3 +120,6 @@ the CPU test readouts (above).
   A patron was confused by it. Not yet checked on the FM-1.
 - [x] **PERF: the keys show only the macros**, no more the selected track's sequencer / arp notes (ui_input.c
   key_leds; Blair). Shared code, both builds. Not yet checked on either machine.
+- [x] **MIX pages: level meters instead of VOL numbers** (Blair; ui_gb.c gb_meters, mt_*). Live level after VOL from
+  fx.c t->peak (yellow / orange / red), a white line = the VOL. FM-1: in place of the VOL dials; Elite: in place of the
+  fader icons. Checked in emu_shot (FM-1 layout); not yet seen on either machine.

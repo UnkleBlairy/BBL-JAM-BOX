@@ -236,6 +236,9 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   TRK_DEF). Track colours 1-6: orange, yellow, blue, purple, green, pink.
 - HOME taps: MIX 1-2 -> MIX 3-4 -> MIX 5-6 -> CLOCK -> MIX 1-2 again (each MIX page = two tracks'
   VOL and PAN; params.c MIX_PAN).
+- MIX level meters (Blair, 2026-11-16; ui_gb.c gb_meters): no VOL numbers. Each track's live sound after its VOL, yellow,
+  orange, red at the top; a white line = the VOL (a usual hit reaches it; the meter stops there), grey when muted. FM-1: in
+  the VOL dial's place (the selected track framed); Elite: under each PAN dial. Drawn straight onto the panel, only rows that moved.
 - PLAY twice (stop, then PLAY again within 400 ms) = ALL SOUND OFF: every voice cut, delay / reverb /
   comb emptied, stays stopped (seq.c PANIC_ALL).
 - Kits hold 6 sounds: 3 kits per storage object, 4 objects (the 4th in the old
@@ -375,7 +378,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - Live recording keeps each note's real length (Blair, 2026-11-07): the step it ends on holds where the key went up, in 16ths (seq.c rec_release, step hit byte; 0 = GATE as before, hand-entered steps).
 - PARAM: leaving it (or another knob / track) puts that knob back to the sound's own value (ui_input.c par_poll; Blair: a cutoff stayed dull).
 - SMK-37 Elite pads (Blair's plan, not built yet): the 16 pads are the step sequencer: press a key on the keyboard, press a pad, that key is baked into the step. Pads can't be steps and triggers at once, so a key command flips them: SEQ mode = the steps run on the pads and the black keys play trigs; trigger mode = bottom row plays the tracks, top row mutes.
-- SMK-37 Elite faders 1-4 = macros 1-4 (Blair, 2026-11-07; ui.c xf_poll, main.c smk_faders): down = the sound, up = the macro's values, like the crossfader; each takes over once moved. No FADER BANK options. MIX pages (HOME: MIX 1-4, MIX 5-6, CLOCK; params.c, ui_gb.c smix): K1-K4 = the tracks' PAN dials, faders 1-4 = their VOL (each takes over once it passes the level, main.c smk_faders), a fader icon under each dial (hollow cap = muted), a value moved shows ~1 s in its place; no key mode or machine pill there.
+- SMK-37 Elite faders 1-4 = macros 1-4 (Blair, 2026-11-07; ui.c xf_poll, main.c smk_faders): down = the sound, up = the macro's values, like the crossfader; each takes over once moved. No FADER BANK options. MIX pages (HOME: MIX 1-4, MIX 5-6, CLOCK; params.c, ui_gb.c smix): K1-K4 = the tracks' PAN dials, faders 1-4 = their VOL (each takes over once it passes the level, main.c smk_faders), a level meter under each dial, a PAN moved shows ~1 s in its place; no key mode or machine pill there.
 - SMK-37 Elite CONTROLLER MODE (Blair, 2026-11-08; main.c ctl_run): hold PLAY (SEQ PLAY) at power-on = the groovebox
   never starts, every control goes out as USB MIDI for Jam Box Mega: keybed ch 1 notes 48.., pads ch 10 notes 36..51,
   buttons ch 16 notes 0..17 (stock ids), K1-K8 ch 16 CC 16..23 relative (64 +- clicks), faders ch 16 CC 24..27. Updates

@@ -34,10 +34,12 @@ typedef struct {
     uint8_t thit, tmute;                     /* the track squares (the bottom): bit k track k just hit, is muted */
 #if BOARD_SMK37
     uint8_t klock;                           /* KEY LOCK: the keys' track + 1 (a bar over its square) */
-    uint8_t smix, vshow, vmute;              /* MIX (the Elite): PAN dials with a fader icon (VOL) under each; a value just moved
-                                              * shows in its place (bit k), muted tracks */
-    int16_t vol[4];                          /* .. each fader's level, 0..1000 */
+    uint8_t smix, vshow;                     /* MIX (the Elite): PAN dials with a level meter (VOL) under each; a PAN just moved
+                                              * shows in its place (bit k) */
 #endif
+    uint8_t meter, vmute;                    /* MIX: slot k is a level meter (bit k; the FM-1: its VOL dials), its track muted */
+    uint8_t mtk[4];                          /* .. the meter's track */
+    int16_t vol[4];                          /* .. its VOL as the white line, in half dB 0..MT_HD (gb_meters) */
     uint16_t brd;                            /* the loop border: how far round (1..960 px, the selected track's loop); 0 stopped */
     uint8_t icon, picon, hit, an;            /* the header's icon and the machine pill's (IC_*, engines.c); a drum just hit; an 808 */
     uint8_t vic[4];                          /* a dial's value as an icon (SAMPLER's MODE), 0 = its text */
@@ -307,6 +309,18 @@ static void gb_ban_fill(gb_view_t *v)
     v->bpg = (uint8_t)(v->bn > 1u ? (uint32_t)clamp((int32_t)(fm1_ms - t0), 0, 1 << 30) / GB_BAN_MS % v->bn : 0u);
 }
 
+/* MIX's level meters: each track's sound after its VOL (fx.c t->peak, read and cleared here), in half dB, 0..MT_HD = 48 dB
+ * up to a usual voice peak at VOL's top (+7.5 dB). The white line = where a usual voice peak at
+ * this VOL reaches, so VOL down = no meter, cranked = into the red; the meter stops at the line. Yellow, orange from
+ * MT_OR, red from MT_RD (the top 6 dB). Drawn straight onto the panel between pictures (only the rows that changed). */
+#define MT_HD 96
+#define MT_OR 66
+#define MT_RD 84
+static int32_t mt_line(const track_t *t)          /* the line: VOL v is (v - 112) / 2 dB (gen_tables.py), the top +7.5 dB */
+{
+    int32_t l = (int32_t)t->p[P_LEVEL] - (127 - MT_HD);
+    return t->p[P_LEVEL] <= 0 ? 0 : l < 0 ? 0 : l > MT_HD ? MT_HD : l;
+}
 static void gb_fill(gb_view_t *v)
 {
     const page_t *pg = cur_page();
@@ -476,17 +490,18 @@ static void gb_fill(gb_view_t *v)
             if (tk == song.sel)
                 v->ring = (uint8_t)k;
             sp = tpan[tk] && (int32_t)(fm1_ms - tpan[tk]) < 1000;
-            sl = tlv[tk] && (int32_t)(fm1_ms - tlv[tk]) < 1000;
-            if (sp && sl)
-                sp = (int32_t)(tpan[tk] - tlv[tk]) > 0, sl = !sp;   /* (the later one) */
-            if (sp || sl) {
-                param_format(&TP[sp ? P_PAN : P_LEVEL], t->p[sp ? P_PAN : P_LEVEL], v->val[k], &u);
+            sl = 0;                                   /* (VOL: no number, the meter's white line moves; Blair) */
+            (void)tlv;
+            if (sp) {
+                param_format(&TP[P_PAN], t->p[P_PAN], v->val[k], &u);
                 v->vshow |= (uint8_t)(1u << k);
             }
             if (t->p[P_MUTE])
                 v->vmute |= (uint8_t)(1u << k);
             v->ratio[k] = (int16_t)(RATIO(&TP[P_PAN], t->p[P_PAN]) < 0 ? 0 : RATIO(&TP[P_PAN], t->p[P_PAN]));
-            v->vol[k] = (int16_t)(RATIO(&TP[P_LEVEL], t->p[P_LEVEL]) < 0 ? 0 : RATIO(&TP[P_LEVEL], t->p[P_LEVEL]));
+            v->vol[k] = (int16_t)mt_line(t);
+            v->mtk[k] = (uint8_t)tk;
+            v->meter |= (uint8_t)(1u << k);
             v->mask |= (uint8_t)(1u << k);
         }
         return;
@@ -508,9 +523,14 @@ static void gb_fill(gb_view_t *v)
             const char *u;
             for (i = 0; i < 4u && nm[i]; i++)
                 v->lab[k][i] = nm[i];
-            if (t->p[P_MUTE] && id == P_LEVEL)
-                str_cpy(v->val[k], "MUTE", sizeof v->val[k]);
-            else
+            if (id == P_LEVEL) {                  /* VOL: a level meter, its white line the VOL (gb_meters; Blair) */
+                v->vol[k] = (int16_t)mt_line(t);
+                v->mtk[k] = (uint8_t)tk;
+                v->meter |= (uint8_t)(1u << k);
+                if (t->p[P_MUTE])
+                    v->vmute |= (uint8_t)(1u << k);
+                (void)u;
+            } else
                 param_format(d, t->p[id], v->val[k], &u);
             v->ratio[k] = (int16_t)(RATIO(d, t->p[id]) < 0 ? 0 : RATIO(d, t->p[id]));
             v->mask |= (uint8_t)(1u << k);
@@ -981,6 +1001,19 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
             bk = GB_W;
         }
         cv_text_in(cx - 28, 48, 56, &AF_M, v->lab[k], lc, bk);   /* (AF_L: 3 letters at most in 56 px) */
+        if ((v->meter >> k) & 1u
+#if BOARD_SMK37
+            && !v->smix
+#endif
+            ) {                                                   /* MIX (FM-1): VOL as a level meter (gb_meters); */
+            if (v->mixer && k == v->ring) {                       /* the selected track's: a frame round it */
+                cv_rect(cx - 13, 64, 26, 2, GB_W);
+                cv_rect(cx - 13, 176, 26, 2, GB_W);
+                cv_rect(cx - 13, 64, 2, 114, GB_W);
+                cv_rect(cx + 11, 64, 2, 114, GB_W);
+            }
+            continue;
+        }
         for (a = 0; a < 360; a++) {
             dial_pt(cx, cy, 22, a, &px, &py);
             cv_rect(px - 1, py - 1, 3, 3, dc);
@@ -997,12 +1030,7 @@ static void gb_scene(const gb_view_t *v, uint16_t bgc)
             vf = &AF_M;
         (void)0;                                                  /* (never smaller than AF_M) */
 #if BOARD_SMK37
-        if (v->smix && !((v->vshow >> k) & 1u)) {                 /* MIX: the track's fader, its cap at the VOL */
-            int32_t y0 = 128, h = 52, yc = y0 + h - (int32_t)v->vol[k] * h / 1000;
-            cv_rect(cx - 1, y0, 3, h, dc);
-            cv_rect(cx - 12, yc - 3, 24, 7, dc);
-            if ((v->vmute >> k) & 1u)                             /* (muted: the cap hollow) */
-                cv_rect(cx - 10, yc - 1, 20, 3, bk);
+        if (v->smix && !((v->vshow >> k) & 1u)) {                 /* MIX: the track's level meter there (gb_meters) */
         } else
 #endif
         if (v->vic[k])                                            /* (SAMPLER's MODE: its icon) */
@@ -1211,6 +1239,95 @@ static void gb_overlay(const gb_view_t *v, uint16_t bgc, int direct)
     }
 }
 
+static uint8_t mt_new[4], mt_px[4], mt_lv[4];      /* the meters: px to show, px shown; the level in half dB (falls) */
+static void mt_geo(const gb_view_t *v, uint32_t k, int32_t *x, int32_t *y0, int32_t *w, int32_t *h)
+{
+    int32_t cx = 36 + (int32_t)k * 56;
+#if BOARD_SMK37
+    if (v->smix) {                                 /* the Elite: under the PAN dial */
+        *x = cx - 7, *w = 14, *y0 = 128, *h = 52;
+        return;
+    }
+#endif
+    (void)v;
+    *x = cx - 8, *w = 16, *y0 = 68, *h = 106;       /* the FM-1: in the VOL dial's place */
+}
+static int mt_on(const gb_view_t *v, uint32_t k)   /* slot k shows a meter now */
+{
+    if (!v->mixer || !((v->meter >> k) & 1u) || v->zoom)
+        return 0;
+#if BOARD_SMK37
+    if ((v->vshow >> k) & 1u)                      /* (a PAN just moved: its number there) */
+        return 0;
+#endif
+    return 1;
+}
+static void mt_update(const gb_view_t *v)          /* each picture: the levels, falling ~40 dB a second */
+{
+    static uint32_t t0;
+    uint32_t k, fall = (fm1_ms - t0) * 2u / 25u;
+    if (fall > 0u || !t0)
+        t0 = fm1_ms;
+    fall = fall > MT_HD ? MT_HD : fall;
+    for (k = 0; k < 4u; k++) {
+        track_t *t = &trk[v->mtk[k] % NTRK];
+        int32_t a, lv = 0, x, y0, w, h, l;
+        if (!((v->meter >> k) & 1u)) {
+            mt_new[k] = mt_lv[k] = 0;
+            continue;
+        }
+        a = t->peak;
+        t->peak = 0;                               /* (the audio's max since the last look; a block lost to the race: harmless) */
+        if (a > 0 && !((v->vmute >> k) & 1u)) {   /* half dB = 12.04 log2(a / 2^22) + MT_HD - 15: a voice's usual peak (-6 dB of
+                                                   * the mix's full scale, dsp.c VOICE_FS) at this VOL reaches the line */
+            uint32_t z = (uint32_t)__builtin_clz((uint32_t)a), lg = (31u - z) << 8 | (((uint32_t)a << z << 1) >> 24);
+            lv = (((int32_t)lg - 22 * 256) * 3082 >> 16) + MT_HD - 15;
+        }
+        l = mt_lv[k] > (int32_t)fall ? mt_lv[k] - (int32_t)fall : 0;
+        lv = lv > l ? lv : l;
+        lv = lv < 0 ? 0 : lv > v->vol[k] ? v->vol[k] : lv;   /* (it stops at the white line) */
+        mt_lv[k] = (uint8_t)lv;
+        mt_geo(v, k, &x, &y0, &w, &h);
+        mt_new[k] = (uint8_t)(lv * h / MT_HD);
+    }
+}
+static void mt_rows(int32_t x, int32_t yb, int32_t w, int32_t h, int32_t a, int32_t b, int direct)   /* the lit rows a..b-1 */
+{
+    static const uint16_t MC[3] = {GB_RGB(255, 214, 10), GB_RGB(255, 130, 0), GB_RGB(255, 36, 24)};
+    int32_t z[4] = {0, MT_OR * h / MT_HD, MT_RD * h / MT_HD, h}, i;
+    for (i = 0; i < 3; i++) {
+        int32_t p = a > z[i] ? a : z[i], q = b < z[i + 1] ? b : z[i + 1];
+        if (q > p)
+            gb_ovr((uint32_t)x, (uint32_t)(yb - q), (uint32_t)w, (uint32_t)(q - p), MC[i], direct);
+    }
+}
+static void gb_meters(const gb_view_t *v, int direct)   /* direct: only what moved, onto the panel; else the whole meters */
+{
+    uint32_t k;
+    for (k = 0; k < 4u; k++) {
+        int32_t x, y0, w, h, yb, pl, o = mt_px[k], n = mt_new[k];
+        if (!mt_on(v, k))
+            continue;
+        mt_geo(v, k, &x, &y0, &w, &h);
+        yb = y0 + h;
+        if (!direct) {                             /* the line (dark grey muted), 3 px wider each side, and the meter */
+            pl = v->vol[k] * h / MT_HD;
+            pl = pl > h - 2 ? h - 2 : pl;
+            gb_ovr((uint32_t)(x - 3), (uint32_t)(yb - pl - 2), (uint32_t)(w + 6), 2,
+                   (v->vmute >> k) & 1u ? GB_RGB(90, 90, 90) : GB_W, 0);
+            mt_rows(x, yb, w, h, 0, n, 0);
+        } else if (n > o)
+            mt_rows(x, yb, w, h, o, n, 1);
+        else if (n < o)
+            gb_ovr((uint32_t)x, (uint32_t)(yb - o), (uint32_t)w, (uint32_t)(o - n), GB_K, 1);
+        mt_px[k] = (uint8_t)n;
+    }
+}
+static int mt_free(const gb_view_t *v)             /* nothing over the meters: they may be drawn straight on */
+{
+    return v->mixer && v->meter && !v->bn && v->tmod != 2u && !v->nud;
+}
+
 #if BOARD_SMK37
 static void smk_fast(void);                       /* (main.c) */
 #endif
@@ -1231,12 +1348,16 @@ static void gb_draw(void)
         sl_view(gb_v.title, 0u, gb_v.lab, gb_v.val, gb_v.ratio);
     }
     c = gb_v.all ? GB_RGB(52, 52, 52) : gb_v.fx ? GB_RGB(120, 128, 140) : gb_col[gb_v.sel % NTRK];   /* (the FX lane: grey; ALL: light when inverted) */
+    mt_update(&gb_v);
     a = (const uint8_t *)&gb_v;
     b = (const uint8_t *)&gb_last;
     for (i = 0; i < sizeof gb_v && a[i] == b[i]; i++)
         ;
-    if (!ui.force && gb_have && i == sizeof gb_v)
+    if (!ui.force && gb_have && i == sizeof gb_v) {
+        if (mt_free(&gb_v))
+            gb_meters(&gb_v, 1);
         return;
+    }
     {                                             /* only the border or a square's hit changed: those, straight on */
         gb_view_t t = gb_v;
         t.thit = gb_last.thit;
@@ -1245,6 +1366,8 @@ static void gb_draw(void)
             gb_last = gb_v;
             gb_hc = c;
             gb_overlay(&gb_v, GB_K, 1);
+            if (mt_free(&gb_v))
+                gb_meters(&gb_v, 1);
             return;
         }
     }
@@ -1271,6 +1394,8 @@ static void gb_draw(void)
         cv_begin(240, GB_STRIP, GB_K);
         cv_oy = -(int32_t)(s * GB_STRIP);
         gb_scene(&gb_v, GB_K);
+        if (nstrip > 1u)
+            gb_meters(&gb_v, 0);                  /* (MIX: the level meters, under any pop-up) */
         if (gb_v.tmod == 2u)
             gb_popup(&gb_v, c);
         else if (gb_v.nud)
@@ -1289,8 +1414,11 @@ static void gb_draw(void)
         smk_fast();                               /* (between strips: the faders and MASTER don't wait for the picture) */
 #endif
     }
-    if (nstrip == 1u)                             /* (the header's strip only: the rest of the overlay may have moved) */
+    if (nstrip == 1u) {                           /* (the header's strip only: the rest of the overlay may have moved) */
         gb_overlay(&gb_v, GB_K, 1);
+        if (mt_free(&gb_v))
+            gb_meters(&gb_v, 1);
+    }
     if (mono || light) {
         ux.mono = (typeof(ux.mono))mono;
         ux.light = (typeof(ux.light))light;
