@@ -181,11 +181,46 @@ static void smp_session(uint32_t d);
 #if FELUCCA_MIRROR
 static void mir_cmd(const uint8_t *body, uint32_t n);
 #endif
+#if defined(FELUCCA_LOADER) && BOARD_SMK37
+/* SMK update loader: the install page's full flash backup (before anything is written; the BTIF / USRTRIM
+ * calibration is unique to each unit). Read only: cmd 0x6B, body addr32 len16 (1..512, inside the 1 MiB) ->
+ * the same cmd, body addr32 len16 data. Anything else gets no answer (the host times out). */
+#define OTA_DUMP_MAX 512u
+#define OTA_DUMP_END 0x100000u
+static void ota_flash_dump(uint32_t addr, uint32_t len)
+{
+    static uint8_t m[13u + OTA_DUMP_MAX], w[3u + ((13u + OTA_DUMP_MAX) * 8u + 6u) / 7u];
+    uint32_t i, s = 0, n;
+    if (!len || len > OTA_DUMP_MAX || addr >= OTA_DUMP_END || len > OTA_DUMP_END - addr)
+        return;
+    m[0] = 0;
+    m[1] = 0x59;
+    m[2] = 0x6B;
+    m[3] = (uint8_t)(6u + len);
+    m[4] = (uint8_t)((6u + len) >> 8);
+    m[5] = 0;
+    ota_wr32(m + 6, addr);
+    ota_wr16(m + 10, len);
+    if (ota_fread(addr, m + 12, len))
+        return;
+    for (i = 6; i < 12u + len; i++)
+        s += m[i];
+    m[12u + len] = (uint8_t)~s;
+    w[0] = 0xF0;
+    n = 1u + ota_pack7(m, 13u + len, w + 1);
+    w[n++] = 0xF7;
+    ota_wire_send(w, n);
+}
+#endif
 static void ota_service(void)
 {
     uint32_t d = ota_take();
     if (d == 7u && ota_dec[2] == 0x11)
         ota_reply_identity();
+#if defined(FELUCCA_LOADER) && BOARD_SMK37
+    else if (d == 13u && ota_dec[2] == 0x6B)
+        ota_flash_dump(ota_rd32(ota_dec + 6), ota_rd16(ota_dec + 10));
+#endif
 #if FELUCCA_MIRROR
     else if (d >= 7u && ota_dec[2] == 0x70)
         mir_cmd(ota_dec + 6, d - 7u);                   /* the screen over USB (mirror.c) */

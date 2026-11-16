@@ -107,7 +107,19 @@ def main(pkg, version, out):
         encoding="utf-8")
     for doc in ("LICENSE", "LICENSING.md"):
         shutil.copy(HERE.parent / doc, fw / doc)
-    shutil.copy(HERE / "home.html", out / "index.html")   # the front page: the beta warning and the two tools
+    home = (HERE / "home.html").read_text(encoding="utf-8")   # the front page: the beta warning and the two tools
+    if model != "FM-1":                             # (an SMK's: its name; the installer's full backup, not V15, is the way back)
+        for a, b in (("Before you start, download the official FM-1 V15 firmware from M-VAVE\n    so you can go back to it.",
+                      "The installer saves a full backup of the keyboard to your computer before it writes\n"
+                      "    anything: keep that file safe (copy it to a USB stick or cloud drive too)."),
+                     (' New to this? Read the <a href="https://github.com/UnkleBlairy/BBL-JAM-BOX/blob/main/FLASHING_GUIDE.md">'
+                      'step-by-step guide</a>\n    (<a href="FLASHING_GUIDE.txt">plain text</a>) first: it explains how to go back '
+                      'to the official firmware.', "")):
+            if home.count(a) != 1:
+                raise SystemExit(f"home.html: {a!r} must be there once; update make_site.py")
+            home = home.replace(a, b)
+        home = home.replace("FM-1", model)
+    (out / "index.html").write_text(home, encoding="utf-8")
     shutil.copy(HERE.parent / "FLASHING_GUIDE.txt", out / "FLASHING_GUIDE.txt")   # the guide, linked from it
     (out / ".nojekyll").write_text("")              # GitHub Pages: serve the files as they are
     print(f"site: {out}: webapp/installer ({len(html)} B), firmware/{name} ({len(raw)} B, {product})")

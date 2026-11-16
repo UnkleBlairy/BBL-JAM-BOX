@@ -11,6 +11,14 @@ doesn't change.
 Elite status: **confirmed** = Blair tried it on the Elite and said it works; **ran** = in a build Blair played or
 measured on the Elite, nothing wrong reported, but not checked on its own; **not checked** = no record of a try.
 
+## Elite installer with its own backup (2026-11-16)
+
+- [x] **Elite-only: the install page backs up the whole Elite first** (no Python, no admin, no jl-uboot-tool). The
+  update loader got one read-only command (SMK builds only: ota.c ota_flash_dump, cmd 0x6B); the page reads the 1 MiB
+  flash twice before the first write, checks they match and the calibration mark ("trimdat" at 0xC1224), saves the .bin
+  and asks before going on. The FM-1's firmware and loader are byte-identical (checked); its page hides the backup box.
+  Checked on the computer: the page's code against the loader's real C code, 1 MiB correct. Elite: not checked yet.
+
 ## Second core and test readouts (2026-11-15)
 
 - [x] **Second core on for both** (3828514; Blair: the voices need it). At start-up the chip's supply goes up to the

@@ -75,8 +75,12 @@ footer nav a { margin: 0 8px; color: #fff; }
   <p class="warn" data-t="warn"></p>
   <p class="small" data-t="direct"></p>
   <p class="small" data-t="beta"></p>
-  <p class="small"><span data-t="brick"></span>
-    <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
+  <p class="small"><span data-t="brick" id="brick"></span>
+    <a id="brick-link" href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
+  <div id="full-backup" hidden>
+    <p class="small" data-t="fullIntro"></p>
+    <p class="small"><label class="tick"><input id="full-skip" type="checkbox"> <span data-t="fullSkip"></span></label></p>
+  </div>
   <p><button id="go" class="go" disabled data-t="install"></button></p>
 </section>
 
@@ -147,6 +151,16 @@ const TEXT = {
     badpkg: "インストールするファイルが壊れています。ページを再読み込みしてください。",
     leave: "書き込み中です。ページを閉じないでください。",
     license: "GPL-3.0、無保証。ソース:",
+    directSmk: "USB ケーブルはパソコンに直接つないでください（USB ハブは使わないでください。途中で切れて FM-1 が止まることがあります）。「完了しました」と出るまで離れないでください。パソコンをスリープさせたり、このページを閉じたり再読み込みしたりしないでください。問題が起きたら、再読み込みの前に下のメッセージをコピーしてください。",
+    brickSmk: "万一インストールに失敗して起動しなくなった場合も、USB と全体バックアップファイルで元に戻せます。ファイルを大切に保管し、Blair に連絡してください。",
+    fullIntro: "インストールの前に、このページが FM-1 のフラッシュ全体（1 MB、本体ごとの調整データを含む）を 2 回読み、一致を確かめてからパソコンに保存します（約 2〜5 分）。読むだけで、何も書き換えません。保存されたファイルは USB メモリやクラウドにもコピーしてください。",
+    fullSkip: "この FM-1 の全体バックアップはすでに保存済み（今回は省略）",
+    full1: "全体バックアップ 1/2 読み込み中 ", full2: "全体バックアップ 2/2 確認中 ",
+    fullBad: "バックアップが一致しませんでした。何も書き込んでいません。もう一度「インストール」を押してください。",
+    fullSaved: "全体バックアップをダウンロードフォルダに保存しました: ",
+    fullConfirm: "全体バックアップを保存しました:\n{f}\n\nダウンロードフォルダにあることを確かめ、USB メモリやクラウドにもコピーしてください（一部はこの本体だけのデータです）。\n\nOK でインストールを続けます。",
+    fullStop: "インストールを止めました。何も書き込んでいません。FM-1 は書き込みモードのままです。続けるには「インストール」を押してください。",
+    nodump: "書き込みモードがバックアップに応答しません。何も書き込んでいません。USB を挿し直してもう一度押してください。",
   },
   en: {
     intro: "Connect the FM-1 by USB. (Works in Chrome or Edge.)",
@@ -182,6 +196,16 @@ const TEXT = {
     badpkg: "The file to install is damaged. Reload the page.",
     leave: "Writing. Do not close the page.",
     license: "GPL-3.0, no warranty. Source:",
+    directSmk: "Connect the USB cable directly to the computer: NO USB HUB (a hub can drop the connection and leave the FM-1 stuck). Stay with it until it says Done: don't let the computer sleep, and don't close or refresh this page. If something goes wrong, copy the message below before refreshing.",
+    brickSmk: "If an install fails and the FM-1 no longer starts, it can still be brought back over USB with the full backup file: keep that file safe and contact Blair.",
+    fullIntro: "Before installing, this page reads the FM-1's whole memory (1 MB, including its own calibration) twice, checks both reads match, and saves it to this computer (about 2-5 minutes). It only reads: nothing is changed. Copy the saved file to a USB stick or cloud drive too.",
+    fullSkip: "I already saved a full backup of this FM-1 (skip it this time)",
+    full1: "Full backup, read 1 of 2 ", full2: "Full backup, read 2 of 2 ",
+    fullBad: "The two backup reads don't match. Nothing was written. Press Install again.",
+    fullSaved: "Full backup saved to your Downloads folder: ",
+    fullConfirm: "Full backup saved:\n{f}\n\nCheck it is in your Downloads folder, and copy it to a USB stick or cloud drive too: part of it is unique to this keyboard.\n\nPress OK to go on with the install.",
+    fullStop: "Install stopped. Nothing was written. The FM-1 stays in update mode: press Install to carry on.",
+    nodump: "The update mode did not answer the backup. Nothing was written. Replug the USB cable and press Install again.",
   },
 };
 let lang = (navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en";
@@ -203,7 +227,14 @@ const meta = /*META*/;
 let product = meta.product;                            // what Install writes: the site's package, or a chosen file's
 
 let writing = false, stock = null, stockFileEpoch = 0;
-const lockInstaller = (on) => { writing = on; $("go").disabled = on || !image; $("stock-go").disabled = on || !stock; $("stock-file").disabled = on; $("stock-recovery").disabled = on; $("pkg-file").disabled = on; };
+const FULL = !/^FM-1_/.test(meta.product);            // an SMK build: the full flash backup before the first write
+$("full-backup").hidden = !FULL;
+if (FULL) {                                          // (the SMK: powered by USB, recovered from its backup, not a Transporter)
+  document.querySelector('[data-t="direct"]').dataset.t = "directSmk";
+  $("brick").dataset.t = "brickSmk"; $("brick-link").hidden = true;
+  applyLang();
+}
+const lockInstaller = (on) => { writing = on; $("full-skip").disabled = on; $("go").disabled = on || !image; $("stock-go").disabled = on || !stock; $("stock-file").disabled = on; $("stock-recovery").disabled = on; $("pkg-file").disabled = on; };
 window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault(); e.returnValue = t("leave"); } });
 
 (async () => {
@@ -238,12 +269,13 @@ $("go").addEventListener("click", async () => {
       if (k === "reboot") sayK("reboot");
       if (k === "done") { $("bar").value = 100; sayK("done"); }
     };
+    const backup = FULL && !$("full-skip").checked ? (dev) => fullBackup(up, dev) : null;
     const ota = await up.find((id) => /^ota-/i.test(id.model));
     if (ota) {
       ota.link.close();
-      sayK((await up.resume(image, step, product)) ? "done" : "stopped");
+      sayK((await up.resume(image, step, product, backup)) ? "done" : "stopped");
     } else {
-      await up.install(image, product, step);
+      await up.install(image, product, step, backup);
     }
   } catch (e) {
     if (e && e.code && TEXT[lang][e.code]) sayK(e.code, e.detail || "");
@@ -252,6 +284,28 @@ $("go").addEventListener("click", async () => {
   }
   lockInstaller(false);
 });
+
+// the SMK's full flash backup, from its update loader before anything is written: two reads, equal, the size,
+// the calibration mark where it belongs (tools/smk_backup.py's checks); saved as a download, then the user says go
+const FLASH = 0x100000, TRIM_OFF = 0xC1224, TRIM = "trimdat";
+async function fullBackup(up, dev) {
+  const a = await up.readFlash(dev.link, FLASH, (d, n) => { sayK("full1", `${Math.round(d / n * 100)}%`); $("bar").value = d / n * 50; });
+  const b = await up.readFlash(dev.link, FLASH, (d, n) => { sayK("full2", `${Math.round(d / n * 100)}%`); $("bar").value = 50 + d / n * 50; });
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", a)), (x) => x.toString(16).padStart(2, "0")).join("");
+  const same = a.length === b.length && a.every((x, i) => x === b[i]);
+  const mark = String.fromCharCode(...a.subarray(TRIM_OFF, TRIM_OFF + TRIM.length));
+  log(`backup: sha256 ${sha}, reads ${same ? "equal" : "DIFFERENT"}, calibration mark ${JSON.stringify(mark)}`);
+  if (!same || mark !== TRIM) { const e = new Error("backup check failed"); e.code = "fullBad"; throw e; }
+  const name = `${meta.product.split("_")[0].replace(/\s+/g, "-")}-full-backup-${new Date().toISOString().slice(0, 10)}-${sha.slice(0, 8)}.bin`;
+  const url = URL.createObjectURL(new Blob([a], { type: "application/octet-stream" }));
+  const el = document.createElement("a"); el.href = url; el.download = name;
+  document.body.append(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  sayK("fullSaved", name);
+  log(`backup saved: ${name}`);
+  $("bar").value = 0;
+  await new Promise((r) => setTimeout(r, 1500));      // (the download starts before the question)
+  if (!confirm(t("fullConfirm").replace("{f}", name))) { const e = new Error("stopped after the backup"); e.code = "fullStop"; throw e; }
+}
 
 // a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_9xx), never the official
 // firmware (that has its own section, with the backup); Install then writes it instead of the site's package

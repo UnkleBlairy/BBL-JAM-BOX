@@ -60,6 +60,25 @@ function parseRequest(pkt) {
   return { fl: u[6], addr: (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0, len: u[11] | (u[12] << 8) | (u[13] << 16) };
 }
 
+// SMK update loader only: the full flash backup (cmd 0x6B, read only; firmware/src/ota.c ota_flash_dump)
+function dumpRequest(addr, len) {
+  const body = [0x00, 0x59, 0x6B, 6, 0, 0, addr & 0xFF, (addr >>> 8) & 0xFF, (addr >>> 16) & 0xFF, (addr >>> 24) & 0xFF,
+    len & 0xFF, (len >> 8) & 0xFF];
+  let s = 0;
+  for (let i = 6; i < body.length; i++) s += body[i];
+  body.push(~s & 0xFF);
+  return [0xF0, ...pack7(body), 0xF7];
+}
+
+function parseDump(pkt, addr, len) {
+  const u = unpack7(pkt.slice(1, -1));
+  if (u.length !== 13 + len || u[0] !== 0 || u[1] !== 0x59 || u[2] !== 0x6B || (u[3] | u[4] << 8 | u[5] << 16) !== 6 + len) return null;
+  if (((u[6] | u[7] << 8 | u[8] << 16 | u[9] << 24) >>> 0) !== addr || (u[10] | u[11] << 8) !== len) return null;
+  let s = 0;
+  for (let i = 6; i < 12 + len; i++) s += u[i];
+  return (~s & 0xFF) === u[12 + len] ? u.slice(12, 12 + len) : null;
+}
+
 function parseIdentity(pkt) {
   const d = unpack7(pkt.slice(1, -1));
   if (d.length !== 34 || d[0] !== 0 || d[1] !== 0x59 || d[2] !== 0x11) return null;
@@ -173,8 +192,31 @@ export class Updater {
     }
   }
 
-  // full install: running firmware -> loader -> new firmware
-  async install(image, product, onStep) {
+  // the whole flash through the SMK update loader (read only), size bytes from 0; onProgress(done, size)
+  async readFlash(link, size, onProgress) {
+    const out = new Uint8Array(size), N = 512;
+    for (let addr = 0; addr < size; addr += N) {
+      let data = null;
+      for (let tries = 0; !data && tries < 4; tries++) {
+        link.drain();
+        if (!link.send(dumpRequest(addr, N))) throw fail("lost", "the update loader was disconnected during the backup");
+        const end = Date.now() + 2000;
+        while (!data && Date.now() < end) {
+          const p = await link.read(end - Date.now());
+          if (!p) { if (link.lost) throw fail("lost", "the update loader was disconnected during the backup"); break; }
+          data = parseDump(p, addr, N);
+        }
+      }
+      if (!data) throw fail("nodump", `the update loader did not answer the backup read at ${addr.toString(16)}`);
+      out.set(data, addr);
+      if (onProgress) onProgress(addr + N, size);
+    }
+    return out;
+  }
+
+  // full install: running firmware -> loader -> new firmware. beforeWrite(ota): with the loader found, before
+  // anything is written (the Elite's full flash backup); a throw stops there, the device stays in update mode
+  async install(image, product, onStep, beforeWrite) {
     const step = onStep || (() => {});
     const dev = await this.find((id) => !IS_OTA(id));
     if (!dev) throw fail("notfound", "FM-1 not found (USB cable, and no other app using it?)");
@@ -190,6 +232,9 @@ export class Updater {
     await sleep(3000);
     const ota = await this.waitFor((id) => id.model === "ota-" + model, 30000);
     if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
+    if (beforeWrite) {
+      try { await beforeWrite(ota); } catch (e) { ota.link.close(); throw e; }
+    }
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
@@ -214,7 +259,7 @@ export class Updater {
   // resume: the device is already in update mode (loader) -> true when the write finished. product: the
   // package's identity; the loader's model must be exactly the package's (sameModel, as install()): an SMK's
   // loader never gets an FM-1 image nor another model's, and without the identity nothing is written
-  async resume(image, onStep, product = "") {
+  async resume(image, onStep, product = "", beforeWrite = null) {
     const model = (product || "").split("_")[0];
     const ota = await this.find(IS_OTA);
     if (!ota) return false;
@@ -223,6 +268,9 @@ export class Updater {
       throw fail("model", `the device is in the update mode of ${ota.id.text}, the package is for ${product || "an unknown model"}`, ota.id.text);
     }
     const step = onStep || (() => {});
+    if (beforeWrite) {
+      try { await beforeWrite(ota); } catch (e) { ota.link.close(); throw e; }
+    }
     const result = await this.write(ota, image, step);
     if (!result.finished) return false;
     if (product) {
