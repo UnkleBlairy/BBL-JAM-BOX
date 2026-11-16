@@ -123,7 +123,16 @@ dl.knobs .pg:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
 .chnav .next { margin-left: auto; text-align: right; }
 
 /* the panel: the FM-1 drawn, controls light up */
-.panelview { padding-block: 22px 60px; display: grid; gap: 22px; }
+/* one screen, no page scroll: the panel and what's selected on the left, the combos scrolling on their own on the right */
+.panelview { padding-block: 12px; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px;
+  height: calc(100vh - var(--hdr, 80px)); height: calc(100dvh - var(--hdr, 80px)); }
+.pleft { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px; min-height: 0; min-width: 0; }
+.pleft .panelbox svg { max-height: 54vh; margin: 0 auto; }
+.pleft .infocard { position: static; overflow: auto; min-height: 0; }
+.infocard .row2 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; align-items: start; }
+.infocard .row2 img { width: 150px; margin: 0; }
+.combos { overflow: auto; min-height: 0; padding-right: 4px; }
+body.pv footer { display: none; }
 .panelbox { position: relative; }
 svg.fm1 { display: block; width: 100%; height: auto; }
 svg.fm1 .ctl { cursor: pointer; }
@@ -139,7 +148,6 @@ svg.fm1 text { font-family: var(--font); }
 @media (prefers-reduced-motion: reduce) { svg.fm1 .ctl.on.held .face { animation: none; } }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--dim); font-size: 14px; }
 .legend label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.combowrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
 .infocard { background: #fff; color: #000; border-radius: 12px; padding: 14px 16px; align-self: start; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 84px); }
 .infocard h3 { margin: 0 0 6px; font-weight: normal; font-size: 22px; color: var(--ink); }
 .infocard p { margin: 6px 0; }
@@ -148,7 +156,7 @@ svg.fm1 text { font-family: var(--font); }
 .combos { display: grid; gap: 4px; align-content: start; }
 .combos h3 { margin: 14px 0 4px; font-weight: normal; color: var(--dim); font-size: 14px; text-transform: uppercase; letter-spacing: .1em; }
 .combos h3:first-child { margin-top: 0; }
-.combos button { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; text-align: left; background: var(--panel); border: 2px solid transparent; border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+.combos button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; text-align: left; background: var(--panel); border: 2px solid transparent; border-radius: 10px; padding: 8px 12px; cursor: pointer; }
 .combos button:hover { border-color: var(--line); }
 .combos button[aria-pressed="true"] { border-color: var(--fg); }
 .combos .keys { color: var(--fg); }
@@ -195,8 +203,9 @@ footer { color: var(--dim); font-size: 13px; text-align: center; padding-block: 
   .guide { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .toc { display: none; }
   .tocsel { display: block; }
-  .combowrap { grid-template-columns: minmax(0, 1fr); }
-  .infocard { position: static; }
+  .panelview { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .pleft .infocard, .combos { overflow: visible; }
+  .pleft .panelbox svg { max-height: none; }
   figure.scr { grid-template-columns: minmax(0, 1fr); }
   figure.scr .bez { max-width: 320px; }
   .combos button { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -854,15 +863,15 @@ footer { color: var(--dim); font-size: 13px; text-align: center; padding-block: 
 <!-- ============================================================== PANEL -->
 <main id="panel" class="view wrap" hidden>
 <div class="panelview">
-  <div class="panelbox"><svg class="fm1" id="fm1" viewBox="0 0 1000 624" role="img" aria-label="The FM-1's panel; tap a control to see what it does"></svg></div>
-  <div class="legend">
-    <span>TAP A CONTROL OR A COMBO. NUMBERS = THE ORDER. PULSING = HOLD.</span>
-    <label><input type="checkbox" id="seqlab" checked> SEQ MODE KEY LABELS</label>
+  <div class="pleft">
+    <div class="panelbox"><svg class="fm1" id="fm1" viewBox="0 0 1000 624" role="img" aria-label="The FM-1's panel; tap a control to see what it does"></svg></div>
+    <div class="legend">
+      <span>TAP A CONTROL OR A COMBO. NUMBERS = THE ORDER. PULSING = HOLD.</span>
+      <label><input type="checkbox" id="seqlab" checked> SEQ MODE KEY LABELS</label>
+    </div>
+    <div class="infocard" id="info"><h3>PANEL</h3><p>Tap any control on the drawing for what it does, or a combo on the right to see what to press.</p></div>
   </div>
-  <div class="combowrap">
-    <div class="combos" id="combos"></div>
-    <div class="infocard" id="info"><h3>PANEL</h3><p>Tap any control on the drawing for what it does, or a combo on the left to see what to press.</p></div>
-  </div>
+  <div class="combos" id="combos"></div>
 </div>
 </main>
 
@@ -1161,6 +1170,8 @@ let curView = "guide", curCh = chapters[0].id;
 function showView(v) {
   curView = v;
   for (const [k, e] of Object.entries(views)) e.hidden = k !== v;
+  document.body.classList.toggle("pv", v === "panel");
+  document.documentElement.style.setProperty("--hdr", document.querySelector("header.top").offsetHeight + "px");
   document.querySelectorAll("nav.views button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.view === v)));
 }
 function showChapter(id, scroll = true) {
@@ -1294,10 +1305,11 @@ function selectCombo(r) {
   document.getElementById("pscr").setAttribute("href", shot(r[3] || "01_poweron"));
   const g = GLOSSARY[r[2]], info = document.getElementById("info");
   info.style.setProperty("--ink", "var(--ink3)");
-  info.innerHTML = `<h3></h3><p class="k"></p>${r[3] ? `<img alt="" src="${shot(r[3])}">` : ""}<p class="d"></p><div class="rel"></div>`;
+  info.innerHTML = `<h3></h3><div class="row2">${r[3] ? `<img alt="" src="${shot(r[3])}">` : ""}<div><p class="k"></p><p class="d"></p><div class="rel"></div></div></div>`;
   info.querySelector("h3").textContent = comboLabel(r[0]); info.querySelector(".k").textContent = r[1];
   if (g) { info.querySelector(".d").textContent = g[1]; info.querySelector(".rel").innerHTML = `<button data-go="${g[2]}">READ THE CHAPTER</button><button data-go="g-${r[2]}">GLOSSARY: ${g[0]}</button>`; }
   if (innerWidth < 860) info.scrollIntoView({ block: "nearest" });
+  else info.scrollTop = 0;
 }
 function controlInfo(id) {
   highlight(id, "#fff");
@@ -1326,7 +1338,7 @@ function comboModal(c, title) {
   showView("panel"); location.hash = "panel";
   const r = COMBOS.find((x) => x.length > 1 && x[0] === c) || [c, title || "", null, null];
   selectCombo(r);
-  document.getElementById("fm1").scrollIntoView({ block: "start" });
+  if (innerWidth < 860) document.getElementById("fm1").scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);
 }
 
 // ---------------------------------------------------------------- search
@@ -1385,5 +1397,6 @@ buildGlossary();
 buildCombos();
 buildSearch();
 addEventListener("hashchange", route);
+addEventListener("resize", () => document.documentElement.style.setProperty("--hdr", document.querySelector("header.top").offsetHeight + "px"));
 route();
 </script>
