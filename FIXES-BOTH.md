@@ -136,3 +136,5 @@ the CPU test readouts (above).
 - [x] Track 4 starts as the sampler (SMPL) at power-on and after CLEAR ALL, as the manual tells it (engines.c TRK_SMPL;
   main.c felucca_init, ui_input.c CLEAR ALL). Both machines (shared code), both built; checked in emu_shot (FM-1 layout).
   A saved last jam still comes back as it was.
+- [x] Track 5 starts as MONO too (Blair's own init), power-on and CLEAR ALL: engines.c TRK_MACH (a machine per track over
+  TRK_DEF's preset). Both built; checked in emu_shot: FMBD FMSD FMHH SMPL MONO FMSYN.

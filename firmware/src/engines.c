@@ -89,8 +89,10 @@ static uint32_t gb_pool(uint32_t mach)
     }
 }
 
-/* the tracks at power-on: DIGITAL's presets (eng_digital.c DIGITAL_PRESETS) BD SD CH OH, TOM (PERC), INIT (SYN); track 4
- * (TRK_SMPL) then becomes the sampler (Blair, 2026-11-16: as the manual tells it; main.c felucca_init, CLEAR ALL) */
+/* the tracks at power-on: DIGITAL's presets (eng_digital.c DIGITAL_PRESETS) BD SD CH OH, TOM (PERC), INIT (SYN); then
+ * TRK_MACH's machines over them (Blair, 2026-11-16: track 4 the sampler, track 5 MONO, as the manual tells it; main.c
+ * felucca_init, CLEAR ALL). 0xFF: the preset's own machine */
 static const uint8_t TRK_DEF[NPART] = {8, 9, 10, 11, 13, 0};
-#define TRK_SMPL 3u
-#define MACH_SMPL (NMACH - 1u)                 /* (SMPL: MACHINES' last row) */
+#define MACH_SMPL (NMACH - 1u)                 /* (SMPL: MACHINES' last row, MONO the one before) */
+#define MACH_MONO (NMACH - 2u)
+static const uint8_t TRK_MACH[NPART] = {0xFF, 0xFF, 0xFF, MACH_SMPL, MACH_MONO, 0xFF};

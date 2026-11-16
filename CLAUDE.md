@@ -232,8 +232,8 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
 - Saves while playing apply at once but write to flash at stop (a flash erase
   stops the audio). Old Felucca projects / user presets are gone in this build:
   their flash sectors hold the sounds and kits.
-- 6 tracks (core.h NPART). Power-on sounds: BD SD CH SAMPLER PERC SYN (engines.c
-  TRK_DEF; track 4 = SMPL since 2026-11-16, as the manual tells it, TRK_SMPL). Track colours 1-6: orange, yellow, blue, purple, green, pink.
+- 6 tracks (core.h NPART). Power-on sounds: BD SD CH SAMPLER MONO SYN (engines.c
+  TRK_DEF + TRK_MACH; tracks 4 SMPL and 5 MONO since 2026-11-16, Blair's init, as the manual tells it). Track colours 1-6: orange, yellow, blue, purple, green, pink.
 - HOME taps: MIX 1-2 -> MIX 3-4 -> MIX 5-6 -> CLOCK -> MIX 1-2 again (each MIX page = two tracks'
   VOL and PAN; params.c MIX_PAN).
 - MIX level meters (Blair, 2026-11-16; ui_gb.c gb_meters): no VOL numbers. Each track's live sound after its VOL, yellow,

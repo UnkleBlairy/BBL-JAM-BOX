@@ -224,8 +224,8 @@ static void felucca_init(void)
         track_defaults(t);
         set_engine_of(t, ENGI_DIGITAL);
         apply_preset_to(t, TRK_DEF[i]);       /* with its sends */
-        if (i == TRK_SMPL)
-            machine_set(t, MACH_SMPL);
+        if (TRK_MACH[i] != 0xFFu)
+            machine_set(t, TRK_MACH[i]);
         t->engine = t->eng_req;
         track_defaults_steps(t);              /* (a sound load never touches them) */
         pat_sig[i] = steps_sig(t);
