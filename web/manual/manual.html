@@ -1,0 +1,1389 @@
+<title>BBL JAM BOX Manual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     The BBL JAM BOX manual for the FM-1 (web/manual/build.py makes one file of it: the font, the logo and the screens
+     go in as data). Edit the chapters below as plain HTML:
+       <kbd>SEQ</kbd>                       a button / knob chip; tapping it shows it on the panel
+       <a class="cb" data-c="~SEQ W">..</a>  a key combo: tokens in order, ~ = hold. Tokens: a button or knob name
+                                            (FX SCL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC OCT- OCT+ SELECT MASTER
+                                            PRESETS ALGO K1..K4), W = a white key, W5 / W1-8 = white keys, B / B3 / B1-6 = black
+       <i class="g">LOCKS mode</i>          a glossary word (or data-g="key"); the GLOSSARY list is in the script at the end
+       <figure class="scr" data-s="05_seqpage"><figcaption>..</figcaption></figure>   a screen picture (web/manual/shots) -->
+<style>
+/* Layout: the firmware's own look. Black like the screen, Blair's BLB Pixel 7 Chunky everywhere, the six track
+ * colours as each chapter's colour, white pop-up boxes for tips (as gb_banner), keycap chips for the controls. */
+@font-face { font-family: "BLBPixel"; src: url("/*FONT*/") format("truetype"); font-display: swap; }
+:root {
+  color-scheme: dark;
+  --bg: #000; --fg: #fff; --dim: #9a9a9e; --line: #2a2a2e; --panel: #141416; --tray: #1d1d20; --part: #3a3a3f;
+  --t1: #ff5a36; --t2: #ffd60a; --t3: #2ec4ff; --t4: #b388ff; --t5: #40d678; --t6: #ff70c4; --fx: #8a929c;
+  --ink1: #d63a18; --ink2: #9a7a00; --ink3: #0a8fc4; --ink4: #7a4fd6; --ink5: #1f9a50; --ink6: #d63a92; --inkfx: #4d555e;
+  --c: var(--t1); --ink: var(--ink1);
+  --font: "BLBPixel", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--fg); }
+body { margin: 0; font: 16px/1.55 var(--font); letter-spacing: .03em; -webkit-text-size-adjust: 100%; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
+a { color: inherit; }
+button { font: inherit; letter-spacing: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--c); outline-offset: 2px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* the top bar: logo, name, the views, search */
+header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); border-bottom: 2px solid var(--line); }
+header.top .wrap { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding-block: 10px; }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; min-width: 0; }
+.brand img { width: 44px; height: 44px; border-radius: 8px; image-rendering: pixelated; flex: none; }
+.brand b { font-weight: normal; font-size: 24px; line-height: 1; display: block; }
+.brand small { color: var(--dim); font-size: 13px; }
+nav.views { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+nav.views button { background: var(--panel); border: 2px solid var(--line); border-radius: 999px; padding: 4px 14px; cursor: pointer; text-transform: uppercase; }
+nav.views button[aria-current="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.search { flex: 1 1 220px; max-width: 320px; position: relative; }
+.search input { width: 100%; font: inherit; letter-spacing: inherit; color: var(--fg); background: var(--panel); border: 2px solid var(--line); border-radius: 999px; padding: 5px 14px; }
+.search input::placeholder { color: var(--dim); }
+.results { position: absolute; top: calc(100% + 6px); right: 0; width: min(420px, 92vw); max-height: 60vh; overflow: auto; background: var(--fg); color: #000; border-radius: 12px; padding: 6px; box-shadow: 0 10px 40px #000a; }
+.results button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; color: #000; }
+.results button:hover, .results button:focus-visible { background: #eee; }
+.results .k { color: var(--ink3); font-size: 12px; text-transform: uppercase; display: block; }
+.stripes { display: flex; height: 5px; }
+.stripes i { flex: 1; } .stripes i:nth-child(1) { background: var(--t1); } .stripes i:nth-child(2) { background: var(--t2); } .stripes i:nth-child(3) { background: var(--t3); }
+.stripes i:nth-child(4) { background: var(--t4); } .stripes i:nth-child(5) { background: var(--t5); } .stripes i:nth-child(6) { background: var(--t6); }
+
+/* the guide: chapter list + one chapter */
+.view[hidden] { display: none !important; }
+.guide { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; padding-block: 22px 60px; }
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 84px); align-self: start; max-height: calc(100vh - 110px); overflow: auto; padding-right: 4px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.toc button { display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--dim); }
+.toc button:hover { color: var(--fg); background: var(--panel); }
+.toc button[aria-current="true"] { color: #000; background: var(--cc); }
+.toc .n { font-size: 13px; }
+.toc .part { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .1em; padding: 14px 8px 4px; }
+.tocsel { display: none; width: 100%; font: inherit; color: var(--fg); background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+
+article.ch { min-width: 0; max-width: 760px; }
+.chhead { background: var(--c); color: #000; border-radius: 12px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; }
+.chhead .num { font-size: 15px; opacity: .7; }
+.chhead h1 { margin: 0; font-size: clamp(26px, 5vw, 38px); line-height: 1; font-weight: normal; text-wrap: balance; }
+.ch h2 { font-weight: normal; font-size: 24px; line-height: 1.15; margin: 34px 0 10px; color: var(--c); text-wrap: balance; }
+.ch h3 { font-weight: normal; font-size: 19px; margin: 24px 0 6px; }
+.ch p, .ch li { max-width: 65ch; }
+.ch .lead { font-size: 18px; color: #ddd; }
+ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
+ol.steps > li { counter-increment: s; position: relative; padding: 10px 14px 10px 52px; background: var(--panel); border-radius: 10px; }
+ol.steps > li::before { content: counter(s); position: absolute; left: 12px; top: 9px; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #000; display: grid; place-items: center; font-size: 15px; }
+ul { padding-left: 22px; }
+ul li { margin: 4px 0; }
+
+/* chips: the panel's controls; combos */
+kbd, .cb { font: inherit; font-size: .88em; letter-spacing: .04em; }
+kbd { display: inline-block; background: #d7d7d7; color: #000; border-radius: 6px; padding: 0 6px; line-height: 1.45; cursor: pointer; white-space: nowrap; border-bottom: 2px solid #8a8a8a; }
+kbd:hover { background: #fff; }
+kbd.k-w { background: #f2f2f2; } kbd.k-b { background: #2d2d31; color: #fff; border-color: #000; }
+.cb { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; background: var(--panel); border: 2px solid var(--c); border-radius: 999px; padding: 0 10px 0 4px; cursor: pointer; white-space: normal; }
+.cb::before { content: ""; width: 10px; height: 10px; margin-left: 4px; flex: none; background: var(--c); border-radius: 50%; }
+.cb:hover { background: var(--c); color: #000; }
+.cb:hover::before { background: #000; }
+i.g { font-style: normal; border-bottom: 2px dotted var(--c); cursor: help; }
+i.g:hover { color: var(--c); }
+
+/* screens: the device's 240 x 240, doubled, crisp */
+figure.scr { margin: 18px 0; display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 16px; align-items: center; }
+figure.scr .bez { background: #0b0b0c; border: 2px solid var(--line); border-radius: 18px; padding: 10px; }
+figure.scr img { display: block; width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; border-radius: 4px; }
+figure.scr figcaption { color: #ccc; font-size: 15px; min-width: 0; }
+figure.scr figcaption b { color: var(--c); font-weight: normal; }
+.scrrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 16px 0; }
+.scrrow figure { margin: 0; }
+.scrrow .bez { background: #0b0b0c; border: 2px solid var(--line); border-radius: 14px; padding: 7px; }
+.scrrow img { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; border-radius: 3px; cursor: zoom-in; }
+.scrrow figcaption { font-size: 13px; color: var(--dim); padding: 4px 2px 0; }
+
+/* knob tables: what each dial does */
+dl.knobs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 18px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 10px; }
+dl.knobs dt { color: var(--c); }
+dl.knobs dd { margin: 0; color: #ddd; }
+dl.knobs .pg { grid-column: 1 / -1; color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: .1em; border-top: 2px solid var(--line); padding-top: 8px; margin-top: 4px; }
+dl.knobs .pg:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+
+/* white pop-up boxes, as on the screen */
+.pop { background: #fff; color: #000; border-radius: 12px; padding: 12px 16px; margin: 18px 0; }
+.pop h4 { margin: 0 0 4px; font-weight: normal; font-size: 19px; color: var(--ink); }
+.pop p { margin: 4px 0; }
+.pop kbd { background: #e6e6e6; }
+.pop .cb { background: #fff; }
+.pop i.g { border-color: var(--ink); }
+
+.chnav { display: flex; justify-content: space-between; gap: 12px; margin-top: 40px; flex-wrap: wrap; }
+.chnav button { background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 10px 14px; cursor: pointer; text-align: left; max-width: 48%; }
+.chnav button:hover { border-color: var(--c); }
+.chnav small { display: block; color: var(--dim); font-size: 12px; text-transform: uppercase; }
+.chnav .next { margin-left: auto; text-align: right; }
+
+/* the panel: the FM-1 drawn, controls light up */
+.panelview { padding-block: 22px 60px; display: grid; gap: 22px; }
+.panelbox { position: relative; }
+svg.fm1 { display: block; width: 100%; height: auto; }
+svg.fm1 .ctl { cursor: pointer; }
+svg.fm1 .ctl .face { fill: var(--part); stroke: #55555c; stroke-width: 1.5; transition: fill .15s; }
+svg.fm1 .ctl:hover .face { fill: #55555c; }
+svg.fm1 .ctl.on .face { fill: var(--hl, #fff); stroke: #fff; stroke-width: 3; }
+svg.fm1 .ctl.on text.lab { fill: #000; }
+svg.fm1 .ctl.on.held .face { animation: pulse 1s ease-in-out infinite; }
+svg.fm1 .badge circle { fill: #fff; stroke: #000; stroke-width: 2; }
+svg.fm1 .badge text { fill: #000; font-size: 15px; }
+svg.fm1 text { font-family: var(--font); }
+@keyframes pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { svg.fm1 .ctl.on.held .face { animation: none; } }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--dim); font-size: 14px; }
+.legend label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.combowrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+.infocard { background: #fff; color: #000; border-radius: 12px; padding: 14px 16px; align-self: start; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 84px); }
+.infocard h3 { margin: 0 0 6px; font-weight: normal; font-size: 22px; color: var(--ink); }
+.infocard p { margin: 6px 0; }
+.infocard img { width: 200px; max-width: 100%; image-rendering: pixelated; border-radius: 8px; border: 6px solid #0b0b0c; display: block; margin: 8px 0; }
+.infocard .rel button { display: block; background: none; border: 0; padding: 4px 0; text-align: left; cursor: pointer; color: var(--ink3); text-decoration: underline; }
+.combos { display: grid; gap: 4px; align-content: start; }
+.combos h3 { margin: 14px 0 4px; font-weight: normal; color: var(--dim); font-size: 14px; text-transform: uppercase; letter-spacing: .1em; }
+.combos h3:first-child { margin-top: 0; }
+.combos button { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; text-align: left; background: var(--panel); border: 2px solid transparent; border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+.combos button:hover { border-color: var(--line); }
+.combos button[aria-pressed="true"] { border-color: var(--fg); }
+.combos .keys { color: var(--fg); }
+.combos .what { color: #bbb; }
+
+/* glossary */
+.glossview { padding-block: 22px 60px; }
+.az { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 18px; }
+.az button { background: var(--panel); border: 2px solid var(--line); border-radius: 8px; width: 34px; padding: 2px 0; cursor: pointer; }
+.glist { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.gitem { background: var(--panel); border-radius: 12px; padding: 12px 14px; border-left: 0; }
+.gitem h3 { margin: 0 0 4px; font-weight: normal; font-size: 19px; color: var(--gc, #fff); }
+.gitem p { margin: 0; color: #ddd; font-size: 15px; }
+.gitem .go { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.gitem .go button, .gpop .go button { background: none; border: 2px solid var(--line); border-radius: 999px; padding: 0 10px; cursor: pointer; font-size: 13px; }
+.gitem:target, .gitem.flash { outline: 3px solid var(--fg); }
+
+/* machines */
+.machtable { overflow-x: auto; margin: 12px 0; border: 2px solid var(--line); border-radius: 10px; }
+.machtable table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.machtable th, .machtable td { text-align: left; padding: 6px 10px; border-bottom: 2px solid var(--line); white-space: nowrap; }
+.machtable th { color: var(--dim); font-weight: normal; }
+.machtable td:first-child { color: var(--c); }
+.pill { display: inline-block; border: 2px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 13px; }
+.pill.fill { background: #fff; color: #000; border-color: #fff; }
+
+/* the glossary pop-up and the panel / picture modal */
+.gpop { position: fixed; z-index: 50; max-width: min(380px, calc(100vw - 32px)); background: #fff; color: #000; border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 40px #000c; }
+.gpop h4 { margin: 0 0 4px; font-weight: normal; font-size: 20px; color: var(--ink, #0a8fc4); }
+.gpop p { margin: 0; font-size: 15px; }
+.gpop .go { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.gpop .go button { border-color: #ccc; color: #000; }
+.modal { position: fixed; inset: 0; z-index: 60; background: #000d; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.modal .box { width: min(1100px, 100%); max-height: 100%; overflow: auto; background: var(--bg); border: 2px solid var(--line); border-radius: 16px; padding: 14px; }
+.modal .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.modal .bar b { font-weight: normal; font-size: 20px; }
+.modal .close { background: #fff; color: #000; border: 0; border-radius: 999px; padding: 4px 14px; cursor: pointer; }
+.modal img.big { display: block; width: min(480px, 100%); margin: 0 auto; image-rendering: pixelated; border-radius: 8px; }
+.modal .steps2 { color: #ddd; margin: 10px 4px 0; font-size: 15px; }
+
+footer { color: var(--dim); font-size: 13px; text-align: center; padding-block: 20px 40px; border-top: 2px solid var(--line); }
+
+@media (max-width: 860px) {
+  .guide { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .toc { display: none; }
+  .tocsel { display: block; }
+  .combowrap { grid-template-columns: minmax(0, 1fr); }
+  .infocard { position: static; }
+  figure.scr { grid-template-columns: minmax(0, 1fr); }
+  figure.scr .bez { max-width: 320px; }
+  .combos button { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+@media (max-width: 520px) { .brand small { display: none; } nav.views { margin-left: 0; } }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#start"><img src="/*LOGO*/" alt="BBL JAM BOX logo" width="44" height="44"><span><b>BBL JAM BOX</b><small>FM-1 MANUAL · 0.9 BETA</small></span></a>
+    <nav class="views" aria-label="Manual sections">
+      <button id="v-guide" data-view="guide">GUIDE</button>
+      <button id="v-panel" data-view="panel">PANEL &amp; COMBOS</button>
+      <button id="v-gloss" data-view="glossary">GLOSSARY</button>
+    </nav>
+    <div class="search"><input id="q" type="search" placeholder="SEARCH: LOCKS, FILL, ACID.." aria-label="Search the manual" autocomplete="off"><div class="results" id="qres" hidden></div></div>
+  </div>
+  <div class="stripes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</header>
+
+<!-- ============================================================== GUIDE -->
+<main id="guide" class="view wrap">
+<div class="guide">
+  <nav class="toc" aria-label="Chapters"><ol id="toc"></ol></nav>
+  <div>
+    <select class="tocsel" id="tocsel" aria-label="Chapter"></select>
+    <div id="chapters">
+
+<!-- -------------------------------------------------------------------------------------------------------- 0 -->
+<article class="ch" id="start" data-t="Start here" data-c="1" data-part="Welcome">
+  <p class="lead">This manual is a walk-through. You start with the FM-1 switched off and finish with a full jam: drums, a bass line, a chopped break, chords, effects and live performance tricks. Every feature turns up on the way.</p>
+  <h2>How to use this manual</h2>
+  <ul>
+    <li>Grey chips like <kbd>SEQ</kbd> are the buttons, knobs and keys on the FM-1. Tap one to see where it is.</li>
+    <li>Round chips like <a class="cb" data-c="~SEQ W">hold SEQ + a white key</a> are key combos. Tap one and the panel shows what to press, in order. Pulsing means hold it.</li>
+    <li>Words with a dotted line, like <i class="g">LOCKS mode</i>, are in the glossary. Tap one for a quick explanation.</li>
+    <li><b>PANEL &amp; COMBOS</b> (top) has the whole FM-1 drawn out and every combo in one list. <b>GLOSSARY</b> has every word A to Z. The search box finds both.</li>
+    <li>The left / right arrow keys on your computer go to the previous / next chapter.</li>
+  </ul>
+  <div class="pop" style="--ink:var(--ink1)"><h4>BUTTON NAMES</h4><p>This manual uses the names printed on the FM-1. The <kbd>FX</kbd> button opens the <b>sound</b> pages (OSC), and <kbd>EDIT</kbd> opens the <b>effects</b> (SENDS, DELAY, VERB). The firmware swapped them so the sound sits under your finger.</p></div>
+  <h2>What BBL JAM BOX is</h2>
+  <p>A groovebox for jamming. Six <i class="g">tracks</i>, each one playing a <i class="g">machine</i>: an FM drum, an 808-style drum, a mono analog-style synth, a 4-operator FM synth or a sampler. A 64-step <i class="g">sequencer</i> per track, <i class="g">parameter locks</i>, LFOs, a delay, a reverb, a master filter and comb, and a performance page with <i class="g">macros</i> and beat repeats.</p>
+  <p>Patterns are never saved. It is made for jamming from scratch. Your sounds and kits save; the whole jam is kept as the <i class="g">last jam</i> when you stop.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 1 -->
+<article class="ch" id="tour" data-t="The panel and the screen" data-c="3" data-part="Welcome">
+  <p class="lead">Before making sound, a quick look at what everything is. Open <b>PANEL &amp; COMBOS</b> at the top any time to tap around the drawing.</p>
+  <h2>The controls</h2>
+  <dl class="knobs">
+    <dt><kbd>MASTER</kbd></dt><dd>Overall volume.</dd>
+    <dt><kbd>SELECT</kbd></dt><dd>Tempo (BPM). Also nudges a held step off the grid (<i class="g">NUDGE</i>).</dd>
+    <dt><kbd>PRESETS</kbd></dt><dd>Picks the selected track's <i class="g">machine</i> (the kind of sound).</dd>
+    <dt><kbd>ALGO</kbd></dt><dd>The ALGORITHM knob: picks the track, 1 to 6. Turn past 6 for the <i class="g">FX track</i>.</dd>
+    <dt><kbd>K1</kbd>..<kbd>K4</kbd></dt><dd>The four knobs under the screen: they turn the four dials shown on screen.</dd>
+    <dt>Page buttons</dt><dd><kbd>FX</kbd> sound (OSC), <kbd>SCL</kbd> filter, <kbd>ENV</kbd> envelope and level, <kbd>LFO</kbd>, <kbd>EDIT</kbd> effects, <kbd>GLO</kbd> performance, <kbd>HOME</kbd> mixer and clock, <kbd>ARP</kbd>, <kbd>SEQ</kbd>. Tap again for the button's next page.</dd>
+    <dt><kbd>PLAY</kbd> <kbd>REC</kbd></dt><dd>Start / stop, and record.</dd>
+    <dt><kbd>OCT-</kbd> <kbd>OCT+</kbd></dt><dd>Octave down / up. They also clear things and do temporary changes (later).</dd>
+    <dt>Keys</dt><dd>16 white keys and 11 black keys. They play notes, or become the sequencer's steps and track keys in <i class="g">SEQ mode</i>.</dd>
+  </dl>
+  <h2>The screen</h2>
+  <figure class="scr" data-s="01_poweron"><figcaption>
+    <b>Top strip</b> in the track's colour: the machine's icon, the page name (OSC 1) and the tempo (120).<br>
+    <b>Four dials</b>: what <kbd>K1</kbd>..<kbd>K4</kbd> turn, with their values.<br>
+    <b>Bottom left</b>: the <i class="g">key mode</i> (KEY, SEQ, PARAM, LOCKS, ACID).<br>
+    <b>Bottom right</b>: the <i class="g">machine pill</i>, here FMBD (FM bass drum). 808 machines show it filled in.<br>
+    <b>Six squares</b>: the tracks in their colours. The thick one is selected; a square flashes white on a hit.</figcaption></figure>
+  <p>When the sequencer plays, a white line runs clockwise round the screen edge: the <i class="g">loop border</i>. It shows how far the selected track's loop has got.</p>
+  <p>Short messages pop up in a white box at the bottom, like <b>TRIG COPIED</b> or <b>OCT- AGAIN TO CLEAR</b>. They go away by themselves.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 2 -->
+<article class="ch" id="power" data-t="Turn it on" data-c="1" data-part="Your first beat">
+  <ol class="steps">
+    <li>Switch the FM-1 on. The BBL JAM BOX logo shows, then the sound page of track 1.</li>
+    <li>Play the white keys. You hear a kick drum: track 1 is a <b>FMBD</b>, the FM bass drum.</li>
+    <li>Turn <kbd>MASTER</kbd> up to a comfortable level.</li>
+  </ol>
+  <figure class="scr" data-s="01_poweron"><figcaption>The first page: <b>OSC 1</b> of track 1, in <b>KEY</b> mode. The keys play the sound, and the four knobs shape it: TUNE, PNCH, CLIK and FM.</figcaption></figure>
+  <p>A fresh FM-1 starts with six tracks ready to go: <span style="color:var(--t1)">1 kick</span>, <span style="color:var(--t2)">2 snare</span>, <span style="color:var(--t3)">3 closed hat</span>, <span style="color:var(--t4)">4 open hat</span>, <span style="color:var(--t5)">5 percussion</span> and <span style="color:var(--t6)">6 FM synth</span>.</p>
+  <div class="pop" style="--ink:var(--ink3)"><h4>LAST JAM</h4><p>After you've jammed once, the FM-1 comes back where you left off: every track, step and sound. It saves the <i class="g">last jam</i> a second after everything stops and goes quiet, so <b>stop before you switch off</b>.</p></div>
+  <h2>Pick a track</h2>
+  <p>Turn <kbd>ALGO</kbd> to move through the six tracks. The top strip changes to the track's colour and the thick square moves. The keys always play the selected track.</p>
+  <p>Turn <kbd>SELECT</kbd> to change the tempo. The number top right is the BPM.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 3 -->
+<article class="ch" id="kick" data-t="A kick on the beat" data-c="1" data-part="Your first beat">
+  <p class="lead">Time to program. The white keys become 16 steps: one bar of sixteenth notes.</p>
+  <ol class="steps">
+    <li>Track 1 selected (orange). Tap <kbd>SEQ</kbd>. The bottom left now says <b>SEQ</b>: you're in <i class="g">SEQ mode</i>.</li>
+    <li>Tap white keys <a class="cb" data-c="W1 W5 W9 W13">1, 5, 9 and 13</a>. Their lights come on: four kicks, one on every beat.</li>
+    <li>Press <kbd>PLAY</kbd>. The kick plays four to the floor, and the white line runs round the screen.</li>
+  </ol>
+  <figure class="scr" data-s="02_seqmode"><figcaption>Same page, now in <b>SEQ</b> mode. In SEQ mode the white keys are steps and the black keys pick tracks and pages.</figcaption></figure>
+  <figure class="scr" data-s="04_playing"><figcaption>Playing: the <i class="g">loop border</i> runs clockwise round the edge, one lap per loop.</figcaption></figure>
+  <h3>Steps on and off</h3>
+  <ul>
+    <li>Tap an empty step: it turns on.</li>
+    <li>Tap a lit step: it turns off when you let go. If you hold it and turn a knob instead, it stays on and gets a <i class="g">parameter lock</i> (next chapter).</li>
+    <li>A new step plays the last note you played on that track's keys.</li>
+  </ul>
+  <h2>The SEQ page</h2>
+  <p>Double-tap <a class="cb" data-c="SEQ SEQ">SEQ</a> (two quick taps) to open the SEQ page. A single tap only flips between <b>KEY</b> and <b>SEQ</b> mode, and leaves the page where it is.</p>
+  <figure class="scr" data-s="05_seqpage"><figcaption>The SEQ page: <b>LEN</b> (how many steps), <b>SPD</b> (speed), <b>CHNC</b> (chance) and <b>TRIG</b> (trig condition). Each track has its own.</figcaption></figure>
+  <dl class="knobs">
+    <dt>LEN</dt><dd>Loop length, 1 to 64 steps. Different lengths on different tracks make polyrhythms.</dd>
+    <dt>SPD</dt><dd>Speed: x1/4, x1/2, x1, x2, x4. For fast parts use more steps at x1.</dd>
+    <dt>CHNC</dt><dd>The chance each step plays, 100% = always. Hold a step to set that step's own chance.</dd>
+    <dt>TRIG</dt><dd><i class="g">Trig condition</i>: hold a step and pick when it plays (1:2 = every second loop, FILL, NEI and so on).</dd>
+  </dl>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 4 -->
+<article class="ch" id="snare" data-t="Snare and your first lock" data-c="2" data-part="Your first beat">
+  <ol class="steps">
+    <li>Still in SEQ mode, tap <a class="cb" data-c="B2">black key 2</a>. Track 2 (yellow, the FM snare) is selected. In SEQ mode, black keys 1 to 6 pick the tracks.</li>
+    <li>Tap white keys <a class="cb" data-c="W5 W13">5 and 13</a>: a backbeat.</li>
+    <li>Tap <kbd>EDIT</kbd>. The <b>SENDS</b> page shows: <b>DLY</b> and <b>REV</b>, how much of this track goes to the delay and the reverb.</li>
+    <li>Hold step 13 and turn <kbd>K2</kbd> (REV) up. Let go. Only that snare hit now splashes into the reverb.</li>
+  </ol>
+  <figure class="scr" data-s="06_snare"><figcaption>Track 2 picked with black key 2: the screen turns yellow and the pill says <b>FMSD</b>.</figcaption></figure>
+  <figure class="scr" data-s="08_lock"><figcaption>A <b>parameter lock</b>: while you hold a step, the dial you turn shows inverted (white). Here on the snare's OSC 1 page. Locks work on every sound and effect page.</figcaption></figure>
+  <h2>Parameter locks</h2>
+  <p>A <i class="g">parameter lock</i> is a knob setting stored on one step. Hold a step, turn any knob on any sound page. You can lock several knobs on the same step, and hold several steps at once to lock them all together.</p>
+  <ul>
+    <li>A lock stays until the track's next note, then the sound goes back to normal.</li>
+    <li><a class="cb" data-c="~W13 OCT-">Hold a step + OCT-</a> clears that step's locks.</li>
+    <li>Removing a step removes its locks.</li>
+  </ul>
+  <div class="pop" style="--ink:var(--ink2)"><h4>TRIGLESS LOCKS</h4><p>Want to change a knob in the middle of a note without playing a new one? <a class="cb" data-c="~OCT+ W">Hold OCT+ and tap an empty step</a>. It becomes a <i class="g">trigless lock</i>: it plays no note, but you can hold it and turn knobs. Its light breathes.</p></div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 5 -->
+<article class="ch" id="hats" data-t="Hats, played in live" data-c="3" data-part="Your first beat">
+  <p class="lead">Now record by playing. Recording keeps your timing exactly as you played it.</p>
+  <ol class="steps">
+    <li>Tap <a class="cb" data-c="B3">black key 3</a> for track 3, the closed hat (blue).</li>
+    <li>Tap <kbd>SEQ</kbd> to go back to <b>KEY</b> mode, so the keys play notes.</li>
+    <li>With the beat playing, tap <kbd>REC</kbd>. A red <b>REC</b> pill shows next to the tempo.</li>
+    <li>Play a hat pattern on any white key. Each hit goes into the sequence.</li>
+    <li>Tap <kbd>REC</kbd> again to stop recording.</li>
+  </ol>
+  <figure class="scr" data-s="09_rec"><figcaption>Recording: the red <b>REC</b> pill breathes twice a bar while playing.</figcaption></figure>
+  <h2>Record a knob move</h2>
+  <p>While recording, knob turns on the selected track are recorded too, step by step.</p>
+  <ol class="steps">
+    <li>Tap <kbd>REC</kbd> to arm it again, and tap <kbd>ENV</kbd> for the <b>ENV</b> page.</li>
+    <li>While the loop plays, turn <kbd>K2</kbd> (<b>DEC</b>, decay) back and forth. Short hats, long hats, short again.</li>
+    <li>Tap <kbd>REC</kbd>. The loop now plays your decay moves back.</li>
+  </ol>
+  <figure class="scr" data-s="10_env_rec"><figcaption>The hat's <b>ENV</b> page while recording: ATK (attack) and DEC (decay). Drums have just these two.</figcaption></figure>
+  <h2>Timing: nudge and quantize</h2>
+  <p>Live notes land on the nearest step but keep their exact timing, the <i class="g">nudge</i>. To straighten them:</p>
+  <ul>
+    <li><a class="cb" data-c="~REC">Hold REC</a> half a second: <b>QUANTIZE ON</b>. New notes go in exactly on the step. Hold again for OFF.</li>
+    <li>In SEQ mode, <a class="cb" data-c="~W SELECT">hold a step and turn SELECT</a> to move it earlier or later by hand.</li>
+  </ul>
+  <div class="scrrow">
+    <figure data-s="53_quantize"><figcaption>Hold REC</figcaption></figure>
+    <figure data-s="45_nudge"><figcaption>Hold a step + SELECT</figcaption></figure>
+  </div>
+  <div class="pop" style="--ink:var(--ink3)"><h4>FINGER DRUMMING</h4><p>REC records <b>every</b> track you play. In SEQ mode the black keys 1-6 also play their track's sound when you tap them while REC is on, so you can drum all six tracks in one take.</p></div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 6 -->
+<article class="ch" id="machines" data-t="Change the machine" data-c="5" data-part="Bass and length">
+  <p class="lead">Each track can be any <i class="g">machine</i>. Track 5 is a percussion sound: let's turn it into a bass synth.</p>
+  <ol class="steps">
+    <li>Turn <kbd>ALGO</kbd> to track 5 (green).</li>
+    <li>Tap <kbd>FX</kbd> for the sound page, <b>OSC 1</b>.</li>
+    <li>Turn <kbd>PRESETS</kbd> one click at a time. The pill bottom right shows each machine. Stop on <b>MONO</b>.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="11_presets"><figcaption>One click: FMSYN</figcaption></figure>
+    <figure data-s="12_mono"><figcaption>Two clicks: MONO</figcaption></figure>
+  </div>
+  <p>The sound fades over as you switch. Each machine starts on its own starting sound.</p>
+  <h2>The machines</h2>
+  <p>In <kbd>PRESETS</kbd> order. The 808 ones (8BD, 8SD..) have a filled-in pill.</p>
+  <div class="machtable"><table>
+    <thead><tr><th>PILL</th><th>WHAT IT IS</th></tr></thead>
+    <tbody id="machrows"></tbody>
+  </table></div>
+  <p>The <b>MACHINES</b> chapter at the end lists every knob of every machine.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 7 -->
+<article class="ch" id="length" data-t="A longer loop" data-c="5" data-part="Bass and length">
+  <ol class="steps">
+    <li>Tap <kbd>SEQ</kbd> (SEQ mode) and put in a bass line on track 5, say steps <a class="cb" data-c="W1 W4 W7 W11">1, 4, 7 and 11</a>. Play a key first to choose the note: new steps take the last note you played.</li>
+    <li>Double-tap <a class="cb" data-c="SEQ SEQ">SEQ</a> for the SEQ page and turn <kbd>K1</kbd> (<b>LEN</b>) to <b>32</b>.</li>
+    <li>The bottom now says <b>SEQ 1/2</b>: you see page 1 of 2. Tap <a class="cb" data-c="B9">black key 9</a> to see and fill page 2.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="13_len32"><figcaption>LEN 32: page 1 of 2</figcaption></figure>
+    <figure data-s="14_page2"><figcaption>Black key 9: page 2</figcaption></figure>
+  </div>
+  <h2>Page keys</h2>
+  <p>In SEQ mode, <a class="cb" data-c="B8-11">black keys 8 to 11</a> are the four <i class="g">pages</i> of 16 steps (64 in all).</p>
+  <ul>
+    <li>Tap one to show that page. Lit = shown, breathing = playing now.</li>
+    <li>Tap a page past the end: it's added (<b>PAGE 3 ADDED</b>) and LEN grows to it.</li>
+    <li><a class="cb" data-c="~B9">Hold a page key</a>: LEN snaps to that page's end.</li>
+    <li><a class="cb" data-c="~B10 OCT-">Hold a page key + OCT-</a>: deletes that page and the ones after it.</li>
+  </ul>
+  <p>Only the selected track gets longer. Your 16-step drums keep looping under the 32-step bass.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 8 -->
+<article class="ch" id="pages" data-t="All the sound pages" data-c="5" data-part="Bass and length">
+  <p class="lead">Every track has the same set of pages. The buttons open them; tap a button again for its next page. Here they are on the MONO bass.</p>
+  <h2>FX: the sound itself (OSC)</h2>
+  <div class="scrrow">
+    <figure data-s="p_mono_osc1"><figcaption>OSC 1</figcaption></figure>
+    <figure data-s="p_mono_osc2"><figcaption>OSC 2</figcaption></figure>
+    <figure data-s="p_mono_osc3"><figcaption>OSC 3</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt>PITCH</dt><dd>Transposes in semitones, up to two octaves either way.</dd>
+    <dt>WAVE</dt><dd>The two oscillators' wave shapes: SW (saw), SQ (square), TR (triangle), SN (sine), in pairs.</dd>
+    <dt>MIX</dt><dd>Balance between oscillator 1 and 2.</dd>
+    <dt>PW</dt><dd>Changes oscillator 1's shape: pulse width on a square, folding on a triangle, crunch on a sine, a sync sweep on a saw.</dd>
+    <dt>SEMI</dt><dd>Oscillator 2 up to two octaves higher (try 7 or 12).</dd>
+    <dt>FINE</dt><dd>Detunes oscillator 2 slightly, for a fat, beating sound.</dd>
+    <dt>SUB</dt><dd>A sub oscillator 1, 2 or 3 octaves down. <b>SUBVL</b> is its level.</dd>
+    <dt>SAT</dt><dd>Drive before the filter, warm to dirty.</dd>
+  </dl>
+  <h2>SCL: the filter</h2>
+  <div class="scrrow">
+    <figure data-s="p_filter"><figcaption>FILTER</figcaption></figure>
+    <figure data-s="p_filterenv"><figcaption>FILTER ENV</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt>CUT</dt><dd>Cutoff: lower = darker, more muffled.</dd>
+    <dt>RES</dt><dd>Resonance: a ringing peak at the cutoff. High on MONO it squeals and sings by itself.</dd>
+    <dt>TYPE</dt><dd>LP (low pass), BP (band pass), HP (high pass). On MONO and FM SYN it blends smoothly between them.</dd>
+    <dt>AMT</dt><dd>How much the filter envelope moves the cutoff.</dd>
+    <dt>ATK DEC SUS REL</dt><dd>The filter envelope: the shape the cutoff follows on each note. Short DEC + some AMT = the classic squelch.</dd>
+  </dl>
+  <h2>ENV: the volume shape, level and pan</h2>
+  <div class="scrrow">
+    <figure data-s="p_env"><figcaption>ENV</figcaption></figure>
+    <figure data-s="p_volpan"><figcaption>VOL PAN</figcaption></figure>
+    <figure data-s="p_envdest"><figcaption>ENV DEST</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt>ATK</dt><dd><i class="g">Attack</i>: how fast the note fades in.</dd>
+    <dt>DEC</dt><dd>Decay: how fast it falls to the sustain level.</dd>
+    <dt>SUS</dt><dd>Sustain: the level while you hold the key.</dd>
+    <dt>REL</dt><dd>Release: how long it rings after you let go.</dd>
+    <dt>LVL PAN</dt><dd>The track's volume and left/right place. Both lockable.</dd>
+    <dt>DEST AMT</dt><dd>The envelope can also move another knob: pick it with DEST, set how much with AMT (see <i class="g">touch modulation</i>).</dd>
+  </dl>
+  <h2>LFO: wobble</h2>
+  <div class="scrrow">
+    <figure data-s="p_lfo"><figcaption>LFO</figcaption></figure>
+    <figure data-s="p_sync"><figcaption>SYNC</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt>RATE</dt><dd>How fast it wobbles.</dd>
+    <dt>WAVE</dt><dd>SIN, TRI, SAW, SQR, S&amp;H (random steps).</dd>
+    <dt>DEST</dt><dd>Which knob it moves. Almost every knob that moves smoothly is on the list.</dd>
+    <dt>AMT</dt><dd>How far it moves it, left = the other way.</dd>
+    <dt>SYNC</dt><dd>OFF = free speed, or locked to the tempo: 4BAR down to 1/32.</dd>
+    <dt>TRIG</dt><dd>NOTE = restarts on every note, FREE = keeps running.</dd>
+    <dt>POL</dt><dd>BI swings both ways, UNI only one way.</dd>
+    <dt>FADE</dt><dd>Fades the LFO in after each note.</dd>
+  </dl>
+  <h2>EDIT: sends, and ARP</h2>
+  <div class="scrrow">
+    <figure data-s="p_sends"><figcaption>SENDS</figcaption></figure>
+    <figure data-s="p_arp"><figcaption>ARP</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt>DLY REV</dt><dd>How much of the track goes to the delay and the reverb.</dd>
+    <dt>ARP</dt><dd>The <i class="g">arpeggiator</i> on/off. With it on, held keys play one after another.</dd>
+    <dt>MODE</dt><dd>UP, DOWN, UPDN, CYCLE (the order you pressed), RAND, PATRN (a random order that repeats).</dd>
+    <dt>RATE</dt><dd>1/64 to 1/4.</dd>
+    <dt>FADE</dt><dd>Each arp note a bit quieter.</dd>
+  </dl>
+  <div class="pop" style="--ink:var(--ink5)"><h4>START OVER</h4><p><a class="cb" data-c="~SCL OCT-">Hold a page button + OCT-</a> puts that page's knobs back to the machine's starting sound. In SEQ mode, <a class="cb" data-c="~B5 OCT-">hold a track key + OCT-</a> resets the whole sound (<b>SOUND RESET</b>); your steps stay.</p></div>
+  <figure class="scr" data-s="56_soundreset"><figcaption><b>SOUND RESET</b>: the track's sound back to its machine's starting sound.</figcaption></figure>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 9 -->
+<article class="ch" id="sampler" data-t="Chop a drum break" data-c="4" data-part="Sampler">
+  <p class="lead">Track 4 becomes a sampler. First the break has to get into the FM-1.</p>
+  <h2>Load your samples</h2>
+  <ol class="steps">
+    <li>Plug the FM-1 into your computer with USB and open the BBL JAM BOX <b>Samples</b> page (Chrome or Edge).</li>
+    <li>Pick a sound file, choose the part you want with START and END, press <b>WRITE</b>. Do this for up to 32 sounds.</li>
+    <li>Press <b>UPLOAD</b>. The sounds go into slots <b>S01</b> to <b>S32</b>. They stay through power-off and firmware updates.</li>
+  </ol>
+  <p>There's about 10 seconds of sample time in all.</p>
+  <h2>Make track 4 a sampler</h2>
+  <ol class="steps">
+    <li>Turn <kbd>ALGO</kbd> to track 4 (purple), tap <kbd>FX</kbd>, and turn <kbd>PRESETS</kbd> to <b>SMPL</b> (the last machine).</li>
+    <li>It plays slot S01. Change the slot on <b>OSC 2</b> (tap <kbd>FX</kbd> again), <kbd>K1</kbd> SLOT.</li>
+  </ol>
+  <figure class="scr" data-s="15_smpl_osc1"><figcaption>The sampler's <b>OSC 1</b>: PITCH, MODE, START, LEN. The line under the dials is a map of the sample with the part being played.</figcaption></figure>
+  <h2>Pick a slice</h2>
+  <p>Turn <kbd>K3</kbd> (<b>START</b>) and the dials swap for a zoomed waveform, so you can put the start right on a hit. <kbd>K4</kbd> (<b>LEN</b>) sets how long the slice is.</p>
+  <div class="scrrow">
+    <figure data-s="16_start"><figcaption>Turning START</figcaption></figure>
+    <figure data-s="17_len"><figcaption>Turning LEN</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt class="pg" style="grid-column:1/-1">OSC 1</dt>
+    <dt>PITCH</dt><dd>Up or down in semitones.</dd>
+    <dt>MODE</dt><dd>ONCE (plays once), LOOP, PING (back and forth), REV (backwards).</dd>
+    <dt>START LEN</dt><dd>Where the slice starts and how long it is.</dd>
+    <dt class="pg" style="grid-column:1/-1">OSC 2</dt>
+    <dt>SLOT</dt><dd>Which sample: S01 to S32.</dd>
+    <dt>STRCH</dt><dd>Time stretch: slower or faster without changing the pitch.</dd>
+    <dt>LOFI</dt><dd>Old-sampler grit.</dd>
+    <dt>LEVEL</dt><dd>The sample's volume.</dd>
+    <dt class="pg" style="grid-column:1/-1">OSC 3</dt>
+    <dt>GATE</dt><dd>KEY = loops play as long as the note; 1/16 to BAR = they play that long. One-shots always play to the end.</dd>
+    <dt>SCRUB</dt><dd>A tape head. Turn it and you scratch through the slice by hand, like moving tape. 0 = off.</dd>
+  </dl>
+  <div class="scrrow">
+    <figure data-s="p_smpl_osc2"><figcaption>OSC 2</figcaption></figure>
+    <figure data-s="p_smpl_osc3"><figcaption>OSC 3</figcaption></figure>
+  </div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 10 -->
+<article class="ch" id="locks" data-t="LOCKS mode: one slice per key" data-c="4" data-part="Sampler">
+  <p class="lead">One sample, eight different slices, one on each key. That's <i class="g">LOCKS mode</i>: every white key is a playable step with its own knob settings.</p>
+  <ol class="steps">
+    <li><a class="cb" data-c="~SEQ">Hold SEQ</a> for most of a second. A pop-up says <b>WHITE KEY = LOCKS</b> then <b>WIGGLE KNOB = PARAM</b>. Let go: it waits for you.</li>
+    <li>Press any white key. The bottom says <b>LOCKS</b>.</li>
+    <li>Hold white key 1 and turn <kbd>K3</kbd> (START) to the first hit of the break. You hear it as you turn.</li>
+    <li>Hold white key 2 and set START on the snare. Key 3 on the next hit, and so on, up to key 8.</li>
+    <li>Now play keys 1 to 8: each one plays its own slice. Keys with locks are lit.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="18_picker"><figcaption>Hold SEQ: the picker</figcaption></figure>
+    <figure data-s="19_locksmode"><figcaption>LOCKS mode</figcaption></figure>
+    <figure data-s="20_lockkey"><figcaption>Hold key + turn START</figcaption></figure>
+  </div>
+  <ul>
+    <li>Each key keeps up to 8 knob settings, on any page: try a higher PITCH on one, REV mode on another, a lower CUT on a third.</li>
+    <li><a class="cb" data-c="~W2 OCT-">Hold a key + OCT-</a> clears that key.</li>
+    <li>Turning a knob without holding a key changes the sound itself, for every key.</li>
+    <li>Black keys 1 to 6 still pick the track, and each track has its own 8 LOCKS keys.</li>
+  </ul>
+  <h2>Play them into the sequence</h2>
+  <ol class="steps">
+    <li>With the beat running, tap <kbd>REC</kbd>.</li>
+    <li>Play your slices on keys 1 to 8. Each step keeps the key's locks: your chopped break is in.</li>
+    <li>Tap <kbd>REC</kbd> to stop. Tap <kbd>SEQ</kbd> to see the steps.</li>
+  </ol>
+  <div class="pop" style="--ink:var(--ink4)"><h4>KITS KEEP THEM</h4><p>Your LOCKS keys are saved with a <i class="g">kit</i> and with the last jam, so a chopped break is ready again next time.</p></div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 11 -->
+<article class="ch" id="delay" data-t="Delay and reverb" data-c="4" data-part="Sampler">
+  <ol class="steps">
+    <li>On the sampler track, tap <kbd>EDIT</kbd> for <b>SENDS</b> and turn <kbd>K1</kbd> (DLY) up. The break now echoes.</li>
+    <li>Double-tap <a class="cb" data-c="EDIT EDIT">EDIT</a>. You land on the <b>DELAY</b> page of the <i class="g">FX track</i> (grey): the controls of the delay itself.</li>
+    <li>Turn <kbd>K2</kbd> (FDBK) up for more repeats and <kbd>K1</kbd> (TIME) for the echo time. Turn them while it plays: it bends and smears.</li>
+    <li>Tap <kbd>EDIT</kbd> again for the reverb, <b>VERB</b>.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="22_sends_dly"><figcaption>SENDS: DLY up</figcaption></figure>
+    <figure data-s="p_delay"><figcaption>DELAY</figcaption></figure>
+    <figure data-s="p_verb"><figcaption>VERB</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt class="pg">DELAY</dt>
+    <dt>TIME</dt><dd>Time between echoes, in step with the tempo.</dd>
+    <dt>FDBK</dt><dd>Feedback: how many echoes. Very high = it builds up for ever.</dd>
+    <dt>TONE</dt><dd>Darker or brighter echoes.</dd>
+    <dt class="pg">VERB</dt>
+    <dt>CLOCK</dt><dd>Low: slows the reverb down, warping its pitch. High: shrinks it into a metallic, pitched ring.</dd>
+    <dt>FDBK</dt><dd>How long the tail rings. All the way up = HOLD, a frozen wash.</dd>
+    <dt>FILT</dt><dd>Left = darker, right = thinner. 0 = open. Every repeat takes more.</dd>
+    <dt>SMEAR</dt><dd>From clear separate echoes to a smooth wash.</dd>
+  </dl>
+  <p>The delay and reverb are shared by all tracks. Each track decides how much it sends on its SENDS page. To get back, turn <kbd>ALGO</kbd> or, in SEQ mode, tap a track key (black 1-6).</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 12 -->
+<article class="ch" id="fmsyn" data-t="FM synth chords" data-c="6" data-part="Chords">
+  <p class="lead">Track 6 is <b>FMSYN</b>, a four-operator FM synth, a bit like a Digitone. It plays chords.</p>
+  <ol class="steps">
+    <li>Turn <kbd>ALGO</kbd> to track 6 (pink). Make sure you're in <b>KEY</b> mode (tap <kbd>SEQ</kbd> if it says SEQ).</li>
+    <li>Play a chord: hold <a class="cb" data-c="W1 W3 W5">white keys 1, 3 and 5</a> together.</li>
+    <li>Tap <kbd>SEQ</kbd> (SEQ mode) and tap a step. The new step plays the chord you just played.</li>
+    <li>Play a different chord in KEY mode, go back to SEQ mode, and add the next step with it.</li>
+  </ol>
+  <figure class="scr" data-s="p_syn_osc1"><figcaption>FM SYN's <b>OSC 1</b>: PITCH, ALG, A:B and MIX.</figcaption></figure>
+  <h2>FM in plain words</h2>
+  <p>FM SYN has four <i class="g">operators</i>, sine-wave voices called A, B, C and D. <b>A and B are the ones you hear.</b> C and D are hidden: they <b>bend</b> A and B, adding bright, metallic, bell-like or growly overtones. That bending is <i class="g">FM</i>.</p>
+  <div class="scrrow">
+    <figure data-s="p_syn_osc2"><figcaption>OSC 2: operator C</figcaption></figure>
+    <figure data-s="p_syn_osc3"><figcaption>OSC 3: operator D</figcaption></figure>
+    <figure data-s="p_syn_osc4"><figcaption>OSC 4</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt class="pg">OSC 1</dt>
+    <dt>PITCH</dt><dd>Transposes in semitones.</dd>
+    <dt>ALG</dt><dd>The algorithm: who bends who. 1 = C bends A and D bends B; 6 = D bends C bends A (a chain, harsher). Turn it and listen: 8 choices.</dd>
+    <dt>A:B</dt><dd>The tuning of A against B (1:1, 1:2, 2:3..). Sets the basic colour.</dd>
+    <dt>MIX</dt><dd>How much you hear of A against B.</dd>
+    <dt class="pg">OSC 2 and 3</dt>
+    <dt>C / D</dt><dd>The operator's ratio to the note. Whole numbers (1, 2, 3) sound musical, odd ones (0.25, 7, 11) sound like bells and metal.</dd>
+    <dt>C.AMT / D.AMT</dt><dd>How hard it bends: the main "brightness" knob. 0 = a pure sine.</dd>
+    <dt>C.ATK / C.DEC</dt><dd>An envelope for the bending: a short DEC gives a pluck or an electric piano bite, a long one keeps it bright.</dd>
+    <dt class="pg">OSC 4</dt>
+    <dt>FB</dt><dd>Feedback: D bends itself. Adds buzz and grit.</dd>
+    <dt>DTUN</dt><dd>Detunes A up and B down for a wide, chorus-like sound.</dd>
+  </dl>
+  <figure class="scr" data-s="27_alg"><figcaption>ALG turned to 3. Try every algorithm with C.AMT and D.AMT up: each has its own character.</figcaption></figure>
+  <div class="pop" style="--ink:var(--ink6)"><h4>ARP THE CHORDS</h4><p>Tap <kbd>ARP</kbd> and turn <kbd>K1</kbd> ON. Held chords play as arpeggios, and every chord step in the sequencer arps too. A run of chord steps walks through the arp.</p></div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 13 -->
+<article class="ch" id="modulate" data-t="LFOs and touch modulation" data-c="6" data-part="Movement">
+  <p class="lead">The fastest way to make something move: hold LFO, turn the knob you want to wobble.</p>
+  <ol class="steps">
+    <li><a class="cb" data-c="~LFO">Hold LFO</a> for most of a second. The pop-up says <b>LFO DEST / WIGGLE KNOB</b>. Let go: it waits.</li>
+    <li>Go to any page (say <kbd>FX</kbd>) and turn the knob you want to move. That knob is now the LFO's <b>DEST</b>.</li>
+    <li>Keep turning it: a big dial shows how much (<b>AMT</b>). Left = the other way.</li>
+    <li>After a second it closes. Tap <kbd>LFO</kbd> to fine-tune the speed and wave.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="36_pick"><figcaption>Hold LFO: pick mode</figcaption></figure>
+    <figure data-s="37_amount"><figcaption>Turn a knob: LFO &gt; PITCH</figcaption></figure>
+  </div>
+  <p>This is <i class="g">touch modulation</i>. It works for three sources:</p>
+  <ul>
+    <li><a class="cb" data-c="~LFO">Hold LFO</a>: the LFO.</li>
+    <li><a class="cb" data-c="~ENV">Hold ENV</a>: the volume envelope (AMP ENV), e.g. a pitch drop on every note.</li>
+    <li><a class="cb" data-c="~SCL">Hold SCL</a>: the filter envelope (FILT ENV).</li>
+  </ul>
+  <p>While picking: tap the same button to cancel, <kbd>OCT-</kbd> turns the DEST off, <kbd>SELECT</kbd> goes back to the current DEST's amount.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 14 -->
+<article class="ch" id="seqtricks" data-t="Sequencer tricks" data-c="2" data-part="Movement">
+  <h2>Chance and trig conditions</h2>
+  <p>On the SEQ page, <kbd>K3</kbd> CHNC and <kbd>K4</kbd> TRIG. With nothing held they set the whole track. <b>Hold a step</b> to set just that step.</p>
+  <dl class="knobs">
+    <dt>1:2 .. 8:8</dt><dd>Plays on loop 1 of every 2, .. loop 8 of every 8.</dd>
+    <dt>FILL</dt><dd>Only plays in <i class="g">FILL mode</i>. <b>!FILL</b> = only when not.</dd>
+    <dt>PRE</dt><dd>Plays if the last conditional step on this track played. <b>!PRE</b> = if it didn't.</dd>
+    <dt>NEI</dt><dd>Plays if the neighbour (the track to the left) played its last conditional step.</dd>
+    <dt>1ST</dt><dd>Only the first time round after PLAY. <b>!1ST</b> = every time but the first.</dd>
+  </dl>
+  <h2>FILL mode</h2>
+  <p>While playing, <a class="cb" data-c="~PLAY">hold PLAY</a> a moment: <b>FILL MODE / ENTER TRIGS</b>. FILL steps play while you hold it. A step you put in now gets the FILL condition. FILL steps breathe.</p>
+  <figure class="scr" data-s="50_fill"><figcaption>Holding PLAY while playing.</figcaption></figure>
+  <h2>Slides</h2>
+  <p>In SEQ mode <a class="cb" data-c="~W1 ~W5">hold two steps</a> for half a second: the slide menu. A slide glides from the first step to the second.</p>
+  <figure class="scr" data-s="44_slide"><figcaption><b>SLIDE 1&gt;5</b>: TYPE (OFF, PITCH, PARAM, BOTH), CURVE (fast then slow .. slow then fast), MODE (SMOOTH or STEP).</figcaption></figure>
+  <ul>
+    <li><b>PITCH</b> glides the note. <b>PARAM</b> glides the locked knobs from one step's lock to the other's. <b>BOTH</b> does both.</li>
+    <li>Chords glide note by note, low to high.</li>
+    <li>While playing, a slide's steps fade out behind the cursor.</li>
+  </ul>
+  <h2>Copy and paste a step</h2>
+  <p><a class="cb" data-c="~W13 SAVE">Hold a step + SAVE</a>: <b>TRIG COPIED</b> (note, chance, trig, locks). Hold an empty step and press <kbd>SAVE</kbd> to paste.</p>
+  <figure class="scr" data-s="54_copy"><figcaption>Step 13 copied.</figcaption></figure>
+  <h2>PARAM mode: a knob on the keys</h2>
+  <p><a class="cb" data-c="~SEQ K1">Hold SEQ and turn a knob</a>: <i class="g">PARAM mode</i>. The 16 white keys now set that knob, key 1 lowest, key 16 highest, and play the note. With REC on, each key records its note with that value locked. Hold <kbd>OCT+</kbd> + a key for a lock with no note.</p>
+  <figure class="scr" data-s="49_param"><figcaption>Bottom left: <b>PARAM RATIO</b>, the knob on the keys (underlined).</figcaption></figure>
+  <h2>Clearing</h2>
+  <ul>
+    <li><a class="cb" data-c="OCT- OCT-">OCT- twice</a> (SEQ mode): clears the selected track's steps. The first press says <b>OCT- AGAIN TO CLEAR</b>.</li>
+    <li><a class="cb" data-c="~OCT- OCT+">Hold OCT- one second, then OCT+</a>: <b>CLEAR ALL</b>, a fresh start (tempo and macros stay). Let go of OCT- to cancel.</li>
+    <li><a class="cb" data-c="PLAY PLAY">PLAY twice</a> (stop, then play again quickly): <b>ALL SOUND OFF</b>, every sound and echo cut.</li>
+  </ul>
+  <div class="scrrow">
+    <figure data-s="42_clear"><figcaption>OCT- once</figcaption></figure>
+    <figure data-s="43_clearall"><figcaption>Hold OCT-</figcaption></figure>
+    <figure data-s="57_panic"><figcaption>PLAY twice</figcaption></figure>
+  </div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 15 -->
+<article class="ch" id="perf" data-t="Macros and the PERF page" data-c="1" data-part="Perform">
+  <p class="lead">A <i class="g">macro</i> is a set of knob moves on one key. Press it and the whole jam morphs; let go and it all snaps back.</p>
+  <figure class="scr" data-s="28_perf"><figcaption>Tap <kbd>GLO</kbd>: the <b>PERF</b> page. <b>M1</b>..<b>M8</b> = white keys 1-8 (macros), the next four = fade times, the last four = beat repeats.</figcaption></figure>
+  <h2>Make a macro</h2>
+  <ol class="steps">
+    <li>On PERF, hold <a class="cb" data-c="~W1">white key 1</a> (M1).</li>
+    <li>Keep holding it and go to any page (say <kbd>SCL</kbd> on a track) and turn knobs: CUT down, REV up, PITCH up.. Up to 8 knob moves, on any tracks.</li>
+    <li>Let go. Everything goes back.</li>
+    <li>Back on PERF (<kbd>GLO</kbd>), press and hold M1: all those moves come in together.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="29_macro_rec"><figcaption>M1 held, turning CUT</figcaption></figure>
+    <figure data-s="30_macro_play"><figcaption>M1 held on PERF</figcaption></figure>
+  </div>
+  <ul>
+    <li>Hold two macro keys: it fades from the first to the second and back.</li>
+    <li>Hold three or more: it steps through them.</li>
+    <li><a class="cb" data-c="~W1 OCT-">Hold a macro key + OCT-</a> empties it.</li>
+    <li>Macros are saved with a <i class="g">kit</i>.</li>
+  </ul>
+  <h2>PERF's knobs</h2>
+  <dl class="knobs">
+    <dt>K1 FADE</dt><dd>How long a macro takes to fade in, and to fade out when you let go: off up to 1 bar. White keys 9-12 set it quickly: 1/16, 1/8, BAR, 4BAR.</dd>
+    <dt>K2 FILT</dt><dd>The <i class="g">DJ filter</i> on the whole mix: left = low pass, right = high pass, centre = open.</dd>
+    <dt>K3 COMB</dt><dd>The comb mix: a metallic, pitched resonance on the whole mix.</dd>
+    <dt>K4 TUNE</dt><dd>The comb's pitch.</dd>
+  </dl>
+  <h2>Beat repeats</h2>
+  <p>White keys <a class="cb" data-c="W13-16">13 to 16</a> on PERF: <b>1/8</b>, <b>1/16</b>, <b>1/32</b> and <b>REVERSE</b>. Hold one: the last bit of the mix loops (or plays backwards) until you let go.</p>
+  <h2>More performance moves</h2>
+  <ul>
+    <li><b>Mutes</b>: <a class="cb" data-c="~OCT+ B2">hold OCT+ and tap a track key</a> (black 1-6). Tap = the mute stays; hold = muted only while held. Muted tracks show an X.</li>
+    <li><b>Temporary changes</b>: <a class="cb" data-c="~OCT+ K1">hold OCT+ and turn any knob</a>. Let go of OCT+ and it snaps back.</li>
+    <li>On PERF, black keys 1-6 are lit while that track is <b>not</b> muted.</li>
+  </ul>
+  <div class="scrrow">
+    <figure data-s="51_mute"><figcaption>Tracks 2 and 4 muted</figcaption></figure>
+    <figure data-s="52_temp"><figcaption>OCT+ held</figcaption></figure>
+    <figure data-s="p_comb"><figcaption>GLO again: COMB</figcaption></figure>
+    <figure data-s="p_dj"><figcaption>DJ</figcaption></figure>
+    <figure data-s="p_amp"><figcaption>AMP</figcaption></figure>
+  </div>
+  <p><kbd>GLO</kbd> again goes through <b>COMB</b> (MIX, TUNE, FDBK, DAMP), <b>DJ</b> (the DJ filter on its own page, so you can lock it) and <b>AMP</b> (the whole mix's level and pan: lock or LFO it for ducking and pulsing).</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 16 -->
+<article class="ch" id="fxtrack" data-t="The FX track" data-c="0" data-part="Perform">
+  <p class="lead">The <i class="g">FX track</i> is a seventh, grey track that makes no sound. It controls the effects, and has its own steps to sequence them.</p>
+  <ol class="steps">
+    <li>In SEQ mode, tap <a class="cb" data-c="B7">black key 7</a>. The screen goes grey: the <b>FX</b> pill.</li>
+    <li>Its white keys are the <i class="g">FX lane</i>: 16 steps (LEN up to 64) that play no note.</li>
+    <li>Tap step 9, then hold it and turn the reverb's CLOCK or the delay's TIME. That lock plays every loop at step 9, until the lane's next step.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="31_fxtrack"><figcaption>Black key 7: the FX track</figcaption></figure>
+    <figure data-s="32_fxlock"><figcaption>A lock on the FX lane</figcaption></figure>
+  </div>
+  <p>Only effect knobs lock here (delay, reverb, comb, DJ, AMP and the ALL pages). Others say <b>FX: MASTER ONLY</b>. <kbd>OCT-</kbd> clears the lane.</p>
+  <h2>FX LFOs</h2>
+  <p><kbd>LFO</kbd> on the FX track: two LFOs for the effects and the whole mix. <b>LFO 1</b> and <b>LFO 2</b> (RATE WAVE DEST AMT) and <b>SYNC 1</b> / <b>SYNC 2</b>.</p>
+  <div class="scrrow">
+    <figure data-s="33_fxlfo"><figcaption>LFO 1 on C.MIX</figcaption></figure>
+    <figure data-s="p_fxsync"><figcaption>SYNC 1</figcaption></figure>
+  </div>
+  <ul>
+    <li><b>D.SND R.SND</b> as DEST: every track's delay / reverb send. Turn AMT left for ducking.</li>
+    <li><b>D.OUT R.OUT</b>: the echoes / the reverb's own sound (a sidechain duck).</li>
+    <li><b>AMP</b> as DEST: the whole mix pumps.</li>
+    <li>SYNC 1: <b>TRIG</b> = restart on each FX lane step, <b>POL</b> UNI or BI.</li>
+  </ul>
+  <h2>ALL: move every track at once</h2>
+  <p>On the FX track, <kbd>FX</kbd>, <kbd>SCL</kbd> and <kbd>ENV</kbd> open the white <i class="g">ALL</i> pages. Each knob moves that setting on <b>every</b> track together, keeping their differences.</p>
+  <div class="scrrow">
+    <figure data-s="34_all_osc"><figcaption>ALL OSC</figcaption></figure>
+    <figure data-s="35_all_pitch"><figcaption>PITCH +5 on all</figcaption></figure>
+    <figure data-s="p_all_filt"><figcaption>ALL FILT</figcaption></figure>
+    <figure data-s="p_all_env"><figcaption>ALL ENV</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt>ALL OSC</dt><dd>PITCH, TYPE, FM, DRIVE, then CRUSH.</dd>
+    <dt>ALL ENV</dt><dd>ATK DEC: tighten or loosen everything.</dd>
+    <dt>ALL FILT</dt><dd>CUT RES TYPE AMT, and ALL F ENV ATK DEC.</dd>
+    <dt>ALL SEND</dt><dd>DLY REV: more echo on everything (on <kbd>EDIT</kbd>, after DELAY and VERB).</dd>
+  </dl>
+  <p>Leave a track out of ALL: in SEQ mode <a class="cb" data-c="~B7 B1">hold black key 7 and tap a track key</a>. Lit = follows ALL.</p>
+  <div class="pop" style="--ink:var(--inkfx)"><h4>QUICK LOOK</h4><p>From a track, <kbd>GLO</kbd> or a double-tap of <kbd>EDIT</kbd> only <b>visits</b> the FX track: <kbd>FX</kbd> <kbd>ENV</kbd> <kbd>SCL</kbd> <kbd>LFO</kbd> take you back to your track. Black key 7 or <kbd>ALGO</kbd> past 6 really selects it.</p></div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 17 -->
+<article class="ch" id="acid" data-t="ACID mode" data-c="3" data-part="Perform">
+  <p class="lead">A different sequencer for bass lines: 16 <i class="g">stages</i>, each with a pitch, a number of pulses and a gate type. Great for acid lines on MONO.</p>
+  <ol class="steps">
+    <li>In SEQ mode, tap <kbd>OCT+</kbd>. The bottom says <b>ACID</b>; the track now plays its stages (its steps are kept).</li>
+    <li>White keys = stages 1-16. Lit = it plays a note. Tap one to pick it.</li>
+    <li><a class="cb" data-c="B8">Black key 8</a> = the <b>STAGE</b> page for the picked stage; <a class="cb" data-c="B9">black key 9</a> = the <b>ACID</b> page for the whole line.</li>
+    <li>Tap <kbd>OCT+</kbd> again to go back to the track's steps.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="46_acid"><figcaption>ACID mode</figcaption></figure>
+    <figure data-s="47_stage"><figcaption>STAGE page</figcaption></figure>
+    <figure data-s="48_acidpage"><figcaption>ACID page</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt class="pg">STAGE</dt>
+    <dt>PITCH</dt><dd>The stage's note, C4 and up an octave.</dd>
+    <dt>PULSE</dt><dd>How many 1/16 pulses the stage lasts, 1-8.</dd>
+    <dt>GATE</dt><dd>MUTE (silent), FIRST (one note), EVERY (a note each pulse), HOLD (one long note).</dd>
+    <dt>OCT</dt><dd>-3 to +3 octaves.</dd>
+    <dt class="pg">ACID</dt>
+    <dt>LEN</dt><dd>How many stages, 1-16.</dd>
+    <dt>DIR</dt><dd>FWD, REV, PING, RAND, BRWN (random walk).</dd>
+    <dt>SPD</dt><dd>The track's speed.</dd>
+    <dt>GATE</dt><dd>Note length, % of a pulse.</dd>
+  </dl>
+  <p><a class="cb" data-c="~W3">Hold a stage key</a> half a second for its <b>SLIDE</b>: <kbd>K1</kbd> on/off, <kbd>K2</kbd> its time. <kbd>OCT-</kbd> clears the ACID line, a held stage + <kbd>OCT-</kbd> resets that stage.</p>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 18 -->
+<article class="ch" id="mix" data-t="Mix and clock" data-c="5" data-part="Finish">
+  <p><kbd>HOME</kbd> goes MIX 1-2, MIX 3-4, MIX 5-6, CLOCK, then round again.</p>
+  <div class="scrrow">
+    <figure data-s="38_mix"><figcaption>MIX 1-2</figcaption></figure>
+    <figure data-s="39_clock"><figcaption>CLOCK</figcaption></figure>
+  </div>
+  <dl class="knobs">
+    <dt class="pg">MIX</dt>
+    <dt>VOL</dt><dd>Each track's level. The bar is a live meter: yellow, orange, red near the top. The white line is the level you set; it goes grey when muted.</dd>
+    <dt>PAN</dt><dd>Left / right.</dd>
+    <dt class="pg">CLOCK</dt>
+    <dt>BPM</dt><dd>Tempo (same as <kbd>SELECT</kbd>).</dd>
+    <dt>SWG</dt><dd>Swing: pushes every second 1/16 late, for groove.</dd>
+    <dt>CLK</dt><dd>INT (its own clock), USB or TRS (follow another device's MIDI clock).</dd>
+    <dt>CPU</dt><dd>How busy the FM-1 is.</dd>
+  </dl>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 19 -->
+<article class="ch" id="save" data-t="Save sounds and kits" data-c="1" data-part="Finish">
+  <h2>Save</h2>
+  <ol class="steps">
+    <li><a class="cb" data-c="~SAVE">Hold SAVE</a>: the <b>SAVE?</b> screen.</li>
+    <li>A white key = save the selected track's sound in that slot. A black key = save a <i class="g">kit</i>.</li>
+    <li>You see <b>KICK 3 SAVED</b> (or SNARE, SYNTH..). Lit keys are used slots.</li>
+  </ol>
+  <div class="scrrow">
+    <figure data-s="40_save"><figcaption>Hold SAVE</figcaption></figure>
+    <figure data-s="41_load"><figcaption>Tap SAVE</figcaption></figure>
+  </div>
+  <h2>Load</h2>
+  <p>Tap <kbd>SAVE</kbd>: the <b>LOAD?</b> screen. Press a key and it loads, the screen closes, and the keys play it straight away. <kbd>SAVE</kbd> or a page button closes it without loading.</p>
+  <h2>What gets saved</h2>
+  <ul>
+    <li><b>Sounds</b>: 16 slots per kind: KICK, SNARE, CYMBAL, PERC, SYNTH, SAMPLE (top right of the SAVE screen). A sound keeps its machine and its step note.</li>
+    <li><b>Kits</b>: all six sounds, the macros, FADE, the effects, the FX LFOs and the LOCKS keys. Not the steps or the tempo.</li>
+    <li><b>Patterns are never saved</b>, but the <i class="g">last jam</i> keeps everything: <a class="cb" data-c="~SAVE OCT+">hold SAVE + OCT+</a> saves it now (<b>JAM SAVED</b>).</li>
+    <li>Saving while playing writes at the next stop.</li>
+  </ul>
+  <div class="pop" style="--ink:var(--ink1)"><h4>WELL DONE</h4><p>That's every feature. Go and jam. If a word puzzles you, it's in the <b>GLOSSARY</b>; every combo is on <b>PANEL &amp; COMBOS</b>.</p></div>
+</article>
+
+<!-- -------------------------------------------------------------------------------------------------------- 20 -->
+<article class="ch" id="ref-machines" data-t="Machines: every knob" data-c="0" data-part="Reference">
+  <p class="lead">Every machine's OSC pages, knob by knob (<kbd>K1</kbd> to <kbd>K4</kbd>). Every machine also has ENV, VOL PAN, ENV DEST, LFO, SYNC, SENDS, FILTER, FILTER ENV and ARP.</p>
+  <div id="machref"></div>
+</article>
+
+    </div>
+  </div>
+</div>
+</main>
+
+<!-- ============================================================== PANEL -->
+<main id="panel" class="view wrap" hidden>
+<div class="panelview">
+  <div class="panelbox"><svg class="fm1" id="fm1" viewBox="0 0 1000 624" role="img" aria-label="The FM-1's panel; tap a control to see what it does"></svg></div>
+  <div class="legend">
+    <span>TAP A CONTROL OR A COMBO. NUMBERS = THE ORDER. PULSING = HOLD.</span>
+    <label><input type="checkbox" id="seqlab" checked> SEQ MODE KEY LABELS</label>
+  </div>
+  <div class="combowrap">
+    <div class="combos" id="combos"></div>
+    <div class="infocard" id="info"><h3>PANEL</h3><p>Tap any control on the drawing for what it does, or a combo on the left to see what to press.</p></div>
+  </div>
+</div>
+</main>
+
+<!-- ============================================================== GLOSSARY -->
+<main id="glossary" class="view wrap" hidden>
+<div class="glossview">
+  <div class="az" id="az"></div>
+  <div class="glist" id="glist"></div>
+</div>
+</main>
+
+<footer><div class="wrap">BBL JAM BOX · BY BLAIRYSBEATLAB · BASED ON FELUCCA · FIRST EDITION FOR MEMBERS, FM-1</div></footer>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- the screens (build.py fills SHOTS with data URIs)
+const SHOTS = /*SHOTS*/{};
+const shot = (n) => SHOTS[n] || `shots/${n}.png`;
+const COL = ["fx", "t1", "t2", "t3", "t4", "t5", "t6"], INK = ["inkfx", "ink1", "ink2", "ink3", "ink4", "ink5", "ink6"];
+
+// ---------------------------------------------------------------- the glossary: key -> [title, text, chapter id, aliases]
+const GLOSSARY = {
+  "track": ["TRACK", "One of the six sound lanes, each with its own machine, sound, steps and settings. Colours: orange, yellow, blue, purple, green, pink. Pick with ALGO, or black keys 1-6 in SEQ mode.", "power", ["tracks"]],
+  "machine": ["MACHINE", "The kind of sound a track plays: an FM drum, an 808 drum, MONO, FM SYN or the sampler. Pick it with PRESETS. Shown in the pill bottom right.", "machines", ["machines"]],
+  "machine-pill": ["MACHINE PILL", "The oval bottom right of the screen with the track's machine name. Filled in = an 808 machine.", "tour", ["machine pill"]],
+  "key-mode": ["KEY MODE", "What the keys do right now, shown bottom left: KEY (play notes), SEQ (steps), PARAM, LOCKS or ACID.", "tour", ["key mode"]],
+  "key": ["KEY", "The key mode where the keys play the selected track's sound. A tap of SEQ flips between KEY and SEQ.", "power", []],
+  "seq-mode": ["SEQ MODE", "The keys become the sequencer: white keys = 16 steps, black 1-6 = tracks, 7 = the FX track, 8-11 = the step pages. Tap SEQ to switch.", "kick", ["seq mode", "sequencer", "seq"]],
+  "step": ["STEP", "One slot of the sequencer, a 1/16 note at x1 speed. A track has up to 64 steps.", "kick", ["steps"]],
+  "trig": ["TRIG", "A step that plays a note. (TRIG on the SEQ page is the trig condition.)", "kick", []],
+  "loop-border": ["LOOP BORDER", "The white line running clockwise round the screen while playing: how far the selected track's loop has got.", "kick", ["loop border"]],
+  "len": ["LEN", "How many steps a track loops, 1 to 64 (SEQ page, K1).", "length", ["length"]],
+  "spd": ["SPD", "A track's speed: x1/4, x1/2, x1, x2, x4 (SEQ page, K2).", "kick", ["speed"]],
+  "pages": ["STEP PAGES", "Steps come in 4 pages of 16. In SEQ mode black keys 8-11 show them; the bottom says SEQ 1/2 etc. Tap past the end to add one.", "length", ["page", "page keys", "pages"]],
+  "chance": ["CHANCE", "CHNC: how likely a step is to play. For the whole track, or hold a step for its own.", "seqtricks", ["chnc"]],
+  "trig-condition": ["TRIG CONDITION", "When a step plays: 1:2 .. 8:8 (loop counts), FILL, PRE, NEI, 1ST and their opposites (!). SEQ page K4, hold a step for its own.", "seqtricks", ["trig condition", "trig conditions", "condition"]],
+  "fill-mode": ["FILL MODE", "Hold PLAY while playing: FILL steps play while held, and new steps get the FILL condition.", "seqtricks", ["fill mode", "fill"]],
+  "parameter-lock": ["PARAMETER LOCK", "A knob setting stored on one step: hold the step, turn a knob. Lasts until the track's next note. Hold the step + OCT- to clear.", "snare", ["parameter locks", "lock", "locks", "p-lock"]],
+  "trigless-lock": ["TRIGLESS LOCK", "A step with locks but no note. Hold OCT+ and tap an empty step. Changes knobs mid-note. Its light breathes.", "snare", ["trigless lock", "trigless locks"]],
+  "locks-mode": ["LOCKS MODE", "Hold SEQ, then a white key. Keys 1-8 become playable steps, each with up to 8 knob settings baked in: hold a key and turn knobs. Perfect for sample slices.", "locks", ["locks mode"]],
+  "param-mode": ["PARAM MODE", "Hold SEQ and turn a knob: the 16 white keys set that knob (key 1 lowest, 16 highest) and play the note. Records locks with REC on.", "seqtricks", ["param mode", "param"]],
+  "acid-mode": ["ACID MODE", "A 16-stage bass-line sequencer with pitch, pulses, gate and slide per stage. In SEQ mode tap OCT+.", "acid", ["acid", "acid mode"]],
+  "stage": ["STAGE", "One of the 16 steps of ACID mode. Has a pitch, 1-8 pulses, a gate type, an octave and a slide.", "acid", ["stages"]],
+  "nudge": ["NUDGE", "How early or late a note sits on its step. Live recording keeps it. Hold a step and turn SELECT to change it.", "hats", ["nudge"]],
+  "quantize": ["QUANTIZE", "Hold REC: new recorded notes go in exactly on the step. Off by default.", "hats", []],
+  "recording": ["RECORDING", "Tap REC, then play: notes and knob moves go into the sequence. It records every track you play.", "hats", ["rec", "record", "live record"]],
+  "slide": ["SLIDE", "A glide between two steps: hold both 500 ms. TYPE (PITCH, PARAM, BOTH), CURVE, MODE.", "seqtricks", ["slides"]],
+  "copy-paste": ["COPY / PASTE TRIG", "Hold a step + SAVE copies it; hold an empty step + SAVE pastes.", "seqtricks", ["copy", "paste"]],
+  "clear": ["CLEAR", "OCT- twice in SEQ mode clears the track. Hold OCT- 1 s then OCT+ = CLEAR ALL.", "seqtricks", ["clear all"]],
+  "panic": ["ALL SOUND OFF", "PLAY twice (stop, then play again quickly): every voice and echo cut.", "seqtricks", ["all sound off"]],
+  "sound-reset": ["SOUND RESET", "SEQ mode: hold a track key (black 1-6) + OCT-. The track's sound back to its machine's starting sound.", "pages", ["sound reset", "page reset"]],
+  "attack": ["ATK / DEC / SUS / REL", "The envelope: attack (fade in), decay (fall), sustain (held level), release (after letting go).", "pages", ["envelope", "adsr", "atk", "dec", "decay"]],
+  "filter": ["FILTER", "Cuts frequencies: CUT (cutoff), RES (resonance), TYPE (LP BP HP), AMT (filter envelope amount). SCL button.", "pages", ["cut", "cutoff", "resonance"]],
+  "lfo": ["LFO", "A slow wobble that moves a knob: RATE, WAVE, DEST (which knob), AMT. LFO button.", "modulate", ["lfos"]],
+  "touch-modulation": ["TOUCH MODULATION", "Hold LFO (or ENV, or SCL), then turn the knob you want moved: it becomes the DEST; keep turning for the amount.", "modulate", ["touch modulation", "dest", "mod"]],
+  "sends": ["SENDS", "A track's DLY and REV: how much goes to the delay and reverb. EDIT button.", "snare", ["send", "dly", "rev"]],
+  "delay": ["DELAY", "The echo: TIME, FDBK, TONE. Shared by all tracks. Double-tap EDIT.", "delay", []],
+  "reverb": ["VERB", "The reverb: CLOCK, FDBK (127 = HOLD), FILT, SMEAR. Shared by all tracks.", "delay", ["verb"]],
+  "fx-track": ["FX TRACK", "The grey seventh track: no sound, holds the effects, the FX LFOs, ALL and the FX lane. SEQ mode black key 7, or ALGO past 6.", "fxtrack", ["fx track"]],
+  "fx-lane": ["FX LANE", "The FX track's steps: they play no note, they carry effect locks.", "fxtrack", ["fx lane"]],
+  "all": ["ALL", "The FX track's white pages: each knob moves that setting on every track at once.", "fxtrack", ["all track", "all pages"]],
+  "macro": ["MACRO", "PERF page white keys 1-8: hold one and turn knobs anywhere to store up to 8 moves; hold it later to play them.", "perf", ["macros", "perf"]],
+  "fade": ["FADE", "PERF K1: how long macros take to come in and go back.", "perf", []],
+  "dj-filter": ["DJ FILTER", "The whole mix's filter: left = low pass, right = high pass, centre = open. PERF K2 or the DJ page.", "perf", ["dj filter", "dj"]],
+  "comb": ["COMB", "A pitched, metallic resonance on the whole mix: MIX, TUNE, FDBK, DAMP.", "perf", []],
+  "beat-repeat": ["BEAT REPEAT", "PERF white keys 13-16: loop the last 1/8, 1/16, 1/32, or play it reversed, while held.", "perf", ["repeat", "reverse"]],
+  "mute": ["MUTE", "Hold OCT+ and tap a track key (black 1-6). Tap = stays muted, hold = only while held.", "perf", ["mutes"]],
+  "temp-change": ["TEMP CHANGE", "Hold OCT+ and turn any knob: it snaps back when OCT+ is let go.", "perf", ["temporary change"]],
+  "arpeggiator": ["ARP", "Plays held notes one after another: MODE, RATE, FADE. ARP button.", "fmsyn", ["arp", "arpeggiator"]],
+  "operator": ["OPERATOR", "In FM SYN: one of four sine voices, A B C D. A and B are heard, C and D bend them.", "fmsyn", ["operators"]],
+  "fm": ["FM", "Frequency modulation: one wave bending another's pitch very fast, which adds overtones: bright, metallic, bell-like.", "fmsyn", []],
+  "algorithm": ["ALG", "FM SYN's routing: which operator bends which. 8 choices.", "fmsyn", ["alg"]],
+  "sampler": ["SAMPLER", "The SMPL machine: plays your uploaded samples, slots S01-S32.", "sampler", ["smpl", "sample"]],
+  "scrub": ["SCRUB", "Sampler OSC 3: a tape head you move by hand through the slice.", "sampler", []],
+  "kit": ["KIT", "A save of all six sounds, the macros, the effects and the LOCKS keys. Black keys on the SAVE screen.", "save", ["kits"]],
+  "last-jam": ["LAST JAM", "The whole jam, saved by itself a second after everything stops and goes quiet; it comes back at power-on. Hold SAVE + OCT+ to save it now.", "save", ["last jam", "jam"]],
+  "mix": ["MIX", "HOME pages: each track's VOL (with a level meter) and PAN.", "mix", ["mixer", "meter"]],
+  "swing": ["SWING", "CLOCK page SWG: every second 1/16 pushed late.", "mix", ["swg"]],
+};
+const ALIAS = {};
+for (const [k, v] of Object.entries(GLOSSARY)) { ALIAS[k] = k; ALIAS[v[0].toLowerCase()] = k; for (const a of v[3]) ALIAS[a.toLowerCase()] = k; }
+
+// ---------------------------------------------------------------- every combo: [tokens, what it does, glossary key, screen]
+const COMBOS = [
+  ["Pages and tracks"],
+  ["ALGO", "Pick the track (past 6: the FX track)", "track"],
+  ["PRESETS", "Pick the track's machine", "machine", "11_presets"],
+  ["SELECT", "Tempo", "mix"],
+  ["SEQ", "KEY / SEQ mode", "seq-mode", "02_seqmode"],
+  ["SEQ SEQ", "Double-tap: open the SEQ page", "len", "05_seqpage"],
+  ["FX", "Sound pages OSC 1-4 (tap again: next)", "machine", "p_mono_osc1"],
+  ["SCL", "FILTER, FILTER ENV", "filter", "p_filter"],
+  ["ENV", "ENV, VOL PAN, ENV DEST", "attack", "p_env"],
+  ["LFO", "LFO, SYNC", "lfo", "p_lfo"],
+  ["EDIT", "SENDS (FX track: DELAY, VERB, ALL SEND)", "sends", "p_sends"],
+  ["EDIT EDIT", "Double-tap on a track: the delay's page", "delay", "23_delay"],
+  ["GLO", "PERF, COMB, DJ, AMP", "macro", "28_perf"],
+  ["HOME", "MIX 1-2, 3-4, 5-6, CLOCK", "mix", "38_mix"],
+  ["ARP", "Arpeggiator", "arpeggiator", "p_arp"],
+  ["Sequencer (SEQ mode)"],
+  ["W", "Step on / off", "step", "03_kicksteps"],
+  ["B1-6", "Pick a track", "track", "06_snare"],
+  ["B7", "The FX track", "fx-track", "31_fxtrack"],
+  ["B8-11", "Show a step page (past LEN: add it)", "pages", "14_page2"],
+  ["~B9", "LEN to that page's end", "pages"],
+  ["~B10 OCT-", "Delete that page and the ones after", "pages"],
+  ["~W K1", "Parameter lock (any page)", "parameter-lock", "08_lock"],
+  ["~W OCT-", "Clear a step's locks", "parameter-lock"],
+  ["~OCT+ W", "Trigless lock", "trigless-lock"],
+  ["~W SELECT", "Nudge a step", "nudge", "45_nudge"],
+  ["~W SAVE", "Copy a step (an empty step: paste)", "copy-paste", "54_copy"],
+  ["~W1 ~W5", "Hold two steps 500 ms: slide menu", "slide", "44_slide"],
+  ["OCT- OCT-", "Clear the track", "clear", "42_clear"],
+  ["~B1 OCT-", "SOUND RESET for that track", "sound-reset", "56_soundreset"],
+  ["~B7 B1", "Track in / out of ALL", "all"],
+  ["OCT+", "ACID mode on / off", "acid-mode", "46_acid"],
+  ["Modes"],
+  ["~SEQ", "Hold 700 ms: the mode picker", "locks-mode", "18_picker"],
+  ["~SEQ W", "LOCKS mode", "locks-mode", "19_locksmode"],
+  ["~SEQ K1", "PARAM mode for that knob", "param-mode", "49_param"],
+  ["~SEQ B1", "PARAM mode: pick knob 1-4", "param-mode"],
+  ["~W1 K3", "LOCKS mode: bake a knob into a key", "locks-mode", "20_lockkey"],
+  ["Transport and recording"],
+  ["PLAY", "Start / stop", "loop-border", "04_playing"],
+  ["~PLAY", "While playing: FILL mode", "fill-mode", "50_fill"],
+  ["PLAY PLAY", "Stop then play quickly: ALL SOUND OFF", "panic", "57_panic"],
+  ["REC", "Record on / off", "recording", "09_rec"],
+  ["~REC", "Quantize on / off", "quantize", "53_quantize"],
+  ["Modulation"],
+  ["~LFO K1", "Touch modulation: LFO", "touch-modulation", "37_amount"],
+  ["~ENV K1", "Touch modulation: AMP ENV", "touch-modulation"],
+  ["~SCL K1", "Touch modulation: FILT ENV", "touch-modulation"],
+  ["~SCL OCT-", "Reset that page (any page button)", "sound-reset"],
+  ["Perform"],
+  ["~W1", "PERF: play macro 1-8", "macro", "30_macro_play"],
+  ["~W1 SCL K1", "PERF: hold a macro key, turn knobs anywhere: record it", "macro", "29_macro_rec"],
+  ["~W1 OCT-", "PERF: empty a macro", "macro"],
+  ["W9-12", "PERF: fade time 1/16 1/8 BAR 4BAR", "fade"],
+  ["~W13-16", "PERF: beat repeat 1/8 1/16 1/32 REV", "beat-repeat"],
+  ["~OCT+ B1", "Mute a track", "mute", "51_mute"],
+  ["~OCT+ K1", "Temporary change", "temp-change", "52_temp"],
+  ["Saving"],
+  ["~SAVE", "SAVE screen: white = sound, black = kit", "kit", "40_save"],
+  ["SAVE", "LOAD screen", "kit", "41_load"],
+  ["~SAVE OCT+", "Save the last jam now", "last-jam"],
+  ["~OCT- OCT+", "Hold OCT- 1 s, then OCT+: CLEAR ALL", "clear", "43_clearall"],
+];
+
+// ---------------------------------------------------------------- machines (from the firmware's page tables)
+const MACH = [
+  ["8BD", 1, "808 kick", [["OSC 1", "TUNE CLICK SWEEP S.TIM"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["FMBD", 0, "FM kick", [["OSC 1", "TUNE PNCH CLIK FM"], ["OSC 2", "RATIO FOLD CRSH -"]]],
+  ["8SD", 1, "808 snare", [["OSC 1", "TUNE TONE SNAP BODY"], ["OSC 2", "B.DEC DRIVE CRUSH LEVEL"]]],
+  ["FMSD", 0, "FM snare", [["OSC 1", "TUNE NOIS NDEC O2"], ["OSC 2", "SWP FOLD CRSH -"]]],
+  ["8TOM", 1, "808 tom", [["OSC 1", "TUNE SWEEP CLICK NOISE"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["8RIM", 1, "808 rimshot", [["OSC 1", "TUNE CLICK RATIO Q"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["8CLP", 1, "808 clap", [["OSC 1", "TUNE SPRD BURST ROOM"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["8COW", 1, "808 cowbell", [["OSC 1", "TUNE CLICK DETUN Q"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["8HH", 1, "808 hi-hat", [["OSC 1", "TUNE METAL HPF SNAP"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["FMHH", 0, "FM hi-hat", [["OSC 1", "TUNE METL TONE R2"], ["OSC 2", "R3 FOLD CRSH NOIS"]]],
+  ["8CYM", 1, "808 cymbal", [["OSC 1", "TUNE METAL SHIM BODY"], ["OSC 2", "- DRIVE CRUSH LEVEL"]]],
+  ["FMCYM", 0, "FM cymbal", [["OSC 1", "TUNE METL TONE R2"], ["OSC 2", "R3 FOLD CRSH NOIS"]]],
+  ["FMPRC", 0, "FM percussion", [["OSC 1", "TUNE RATO FM FMDEC"], ["OSC 2", "SWP FOLD CRSH -"]]],
+  ["FMSYN", 0, "4-operator FM synth, chords", [["OSC 1", "PITCH ALG A:B MIX"], ["OSC 2", "C C.ATK C.DEC C.AMT"], ["OSC 3", "D D.ATK D.DEC D.AMT"], ["OSC 4", "FB DTUN - -"]]],
+  ["MONO", 0, "Mono analog-style synth", [["OSC 1", "PITCH WAVE MIX PW"], ["OSC 2", "SEMI FINE SUB SUBVL"], ["OSC 3", "SAT - - -"]]],
+  ["SMPL", 0, "Sampler", [["OSC 1", "PITCH MODE START LEN"], ["OSC 2", "SLOT STRCH LOFI LEVEL"], ["OSC 3", "GATE SCRUB - -"]]],
+];
+const KNOBTXT = {
+  TUNE: "The pitch.", CLICK: "The click at the start of the hit.", CLIK: "The click at the start of the hit.", SWEEP: "How far the pitch drops.", "S.TIM": "How fast the pitch drops.",
+  DRIVE: "Saturation, warm to dirty.", CRUSH: "Bit crush: fewer bits, more grit. 0 = clean.", CRSH: "Bit crush, grit.", LEVEL: "The machine's own level.",
+  PNCH: "The punch: how deep and long the pitch drop is.", FM: "A second sine bending the first: tone, knock, growl.", RATIO: "The FM sine's pitch against the kick (.5 to 16).",
+  FOLD: "Wave folding: adds harmonics, gets buzzy.", TONE: "Brighter or darker.", SNAP: "The snappy noise part.", BODY: "The drum's body (the tone part).", "B.DEC": "How long the body rings.",
+  NOIS: "The noise part's level.", NDEC: "How long the noise lasts.", O2: "A second tone's level.", SWP: "A pitch sweep on the hit.", NOISE: "Noise mixed in.",
+  Q: "Resonance: how much it rings.", SPRD: "Spread between the clap's hits.", BURST: "How many hits make up the clap.", ROOM: "The clap's room tail.", DETUN: "Detune between the two tones.",
+  METAL: "How metallic it is.", METL: "How metallic it is.", HPF: "Thins out the bottom.", SHIM: "The shimmer of the cymbal.", R2: "Second metal tone's ratio.", R3: "Third metal tone's ratio.",
+  RATO: "The FM ratio.", FMDEC: "How long the FM lasts.", PITCH: "Semitones up or down.", ALG: "Who bends who (8 routings).", "A:B": "Tuning of A against B.", MIX: "The balance of the two sounds.",
+  C: "Operator C's ratio.", D: "Operator D's ratio.", "C.ATK": "C's envelope attack.", "C.DEC": "C's envelope decay (top = hold).", "C.AMT": "How hard C bends.", "D.ATK": "D's envelope attack.",
+  "D.DEC": "D's envelope decay (top = hold).", "D.AMT": "How hard D bends.", FB: "D bends itself: buzz.", DTUN: "A up, B down: a wider sound.", WAVE: "The two wave shapes.",
+  PW: "Shapes oscillator 1 (pulse width, fold, crunch, sync).", SEMI: "Oscillator 2 up to 24 semitones.", FINE: "Oscillator 2 detune.", SUB: "Sub oscillator, -1 to -3 octaves.", SUBVL: "The sub's level.",
+  SAT: "Drive before the filter.", MODE: "ONCE, LOOP, PING, REV.", START: "Where the slice starts.", LEN: "How long the slice is.", SLOT: "Which sample, S01-S32.", STRCH: "Time stretch.",
+  LOFI: "Old-sampler grit.", GATE: "How long loops play.", SCRUB: "A tape head by hand.",
+};
+
+// ---------------------------------------------------------------- what each control does (the panel's info card)
+const CTRL_INFO = {
+  MASTER: ["MASTER", "Overall volume."], SELECT: ["SELECT", "Tempo. Hold a step and turn it: nudge."], PRESETS: ["PRESETS", "The selected track's machine."],
+  ALGO: ["ALGORITHM", "Picks the track, 1-6, then the FX track."], K1: ["KNOB 1", "Turns the screen's first dial."], K2: ["KNOB 2", "Turns the second dial."],
+  K3: ["KNOB 3", "Turns the third dial."], K4: ["KNOB 4", "Turns the fourth dial."],
+  FX: ["FX", "The sound pages: OSC 1-4. Hold LFO, ENV or SCL first for touch modulation."], SCL: ["SCL", "FILTER and FILTER ENV. Hold: filter envelope touch modulation."],
+  ENV: ["ENV", "ENV, VOL PAN, ENV DEST. Hold: envelope touch modulation."], LFO: ["LFO", "LFO and SYNC. Hold: pick an LFO DEST."],
+  EDIT: ["EDIT", "SENDS. Double-tap: the delay. On the FX track: DELAY, VERB, ALL SEND."], GLO: ["GLO", "PERF (macros, repeats), COMB, DJ, AMP."],
+  HOME: ["HOME", "MIX 1-2, 3-4, 5-6 and CLOCK."], SAVE: ["SAVE", "Tap: LOAD. Hold: SAVE. With a step held: copy / paste."],
+  ARP: ["ARP", "The arpeggiator. Pulses with the beat while on."], SEQ: ["SEQ", "Tap: KEY / SEQ mode. Double-tap: SEQ page. Hold: PARAM / LOCKS picker."],
+  PLAY: ["PLAY", "Start / stop. Hold while playing: FILL. Twice: ALL SOUND OFF."], REC: ["REC", "Record. Hold: quantize on / off."],
+  "OCT-": ["OCT-", "Octave down. Clears: twice = the track, with a step = its locks, held 1 s = CLEAR ALL."],
+  "OCT+": ["OCT+", "Octave up. Held: mutes (track keys), temporary changes (knobs), trigless locks (steps). SEQ mode tap: ACID."],
+};
+const BLK_SEQ = ["T1", "T2", "T3", "T4", "T5", "T6", "FX", "P1", "P2", "P3", "P4"];
+
+// ---------------------------------------------------------------- the panel drawing (the emulator's WIDE layout)
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("fm1");
+const ctl = {};                          // id -> the control's <g>
+function el(tag, attrs, parent = svg) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); parent.appendChild(e); return e; }
+function txt(parent, x, y, s, size, fill = "#c9c9cf", cls = "") { const t = el("text", { x, y, "text-anchor": "middle", "font-size": size, fill, class: cls }, parent); t.textContent = s; return t; }
+function buildPanel() {
+  el("rect", { x: 4, y: 4, width: 992, height: 616, rx: 40, fill: "#1a1a1d", stroke: "#2a2a2e", "stroke-width": 2 });
+  for (const [x, y, w, h] of [[50, 250, 220, 50], [568, 160, 400, 140]]) el("rect", { x, y, width: w, height: h, rx: 14, fill: "#111113" });
+  el("rect", { x: 292, y: 44, width: 256, height: 256, rx: 18, fill: "#0b0b0c" });
+  const scr = el("image", { x: 300, y: 52, width: 240, height: 240, href: shot("01_poweron"), style: "image-rendering:pixelated", id: "pscr" });
+  scr.setAttribute("preserveAspectRatio", "none");
+  const knobs = [["MASTER", 105, 100, 24], ["SELECT", 215, 100, 24], ["PRESETS", 105, 205, 24], ["ALGO", 215, 205, 24],
+                 ["K1", 610, 100, 22], ["K2", 714, 100, 22], ["K3", 818, 100, 22], ["K4", 922, 100, 22]];
+  for (const [n, x, y, r] of knobs) {
+    const g = el("g", { class: "ctl", "data-id": n, tabindex: 0, role: "button", "aria-label": CTRL_INFO[n][0] });
+    el("circle", { cx: x, cy: y, r: r + 5, fill: "#111113" }, g);
+    el("circle", { cx: x, cy: y, r, class: "face" }, g);
+    el("line", { x1: x, y1: y - r + 5, x2: x, y2: y - r + 13, stroke: "#c9c9cf", "stroke-width": 3, "stroke-linecap": "round" }, g);
+    txt(g, x, y - r - 12, CTRL_INFO[n][0], 15);
+    ctl[n] = Object.assign(g, { cx: x, cy: y - r });
+  }
+  const button = (n, x, y, w, h) => {
+    const g = el("g", { class: "ctl", "data-id": n, tabindex: 0, role: "button", "aria-label": n });
+    el("rect", { x, y, width: w, height: h, rx: 8, class: "face" }, g);
+    txt(g, x + w / 2, y + h / 2 + 5, n === "PLAY" ? "PLAY" : n, 13, n === "REC" ? "#ff453a" : "#e8e8ec", "lab");
+    ctl[n] = Object.assign(g, { cx: x + w / 2, cy: y });
+  };
+  button("OCT-", 60, 258, 90, 34); button("OCT+", 170, 258, 90, 34);
+  const R1 = ["FX", "SCL", "ENV", "LFO", "EDIT", "GLO"], R2 = ["HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"];
+  for (let i = 0; i < 6; i++) { button(R1[i], 582 + i * 63, 174, 54, 48); button(R2[i], 582 + i * 63, 236, 54, 48); }
+  el("rect", { x: 36, y: 332, width: 928, height: 256, rx: 18, fill: "#111113" });
+  const pitch = (928 - 24) / 16, kw = pitch * 0.78, kh = 256 * 0.425;
+  const key = (id, cx, cy, black, label) => {
+    const g = el("g", { class: "ctl", "data-id": id, tabindex: 0, role: "button", "aria-label": (black ? "black key " : "white key ") + id.slice(1) });
+    el("rect", { x: cx - kw / 2, y: cy - kh / 2, width: kw, height: kh, rx: kw / 2, class: "face", style: black ? "fill:#26262a" : "" }, g);
+    txt(g, cx, cy + 5, id.slice(1), 14, black ? "#9a9a9e" : "#e8e8ec", "lab");
+    if (black) { const s = txt(g, cx, cy - kh / 2 - 6, label, 12, "#9a9a9e", "seqlab"); s.dataset.k = id; }
+    ctl[id] = Object.assign(g, { cx, cy: cy - kh / 2 });
+  };
+  for (let i = 0; i < 16; i++) key("W" + (i + 1), 48 + (i + 0.5) * pitch, 332 + 256 * 0.75, false);
+  [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14].forEach((a, j) => key("B" + (j + 1), 48 + (a + 1) * pitch, 332 + 256 * 0.27, true, BLK_SEQ[j]));
+  // SEQ mode labels' colours: the tracks'
+  svg.querySelectorAll(".seqlab").forEach((t, j) => { if (j < 6) t.setAttribute("fill", getComputedStyle(document.documentElement).getPropertyValue("--t" + (j + 1)).trim()); });
+  el("g", { id: "badges" });
+}
+
+// a combo string -> [{ids, hold}] in order
+function parseCombo(s) {
+  const out = [];
+  for (let tok of s.split(/\s+/).filter(Boolean)) {
+    const hold = tok.startsWith("~"); if (hold) tok = tok.slice(1);
+    let ids = [];
+    let m;
+    if (tok === "W") ids = Array.from({ length: 16 }, (_, i) => "W" + (i + 1));
+    else if (tok === "B") ids = Array.from({ length: 6 }, (_, i) => "B" + (i + 1));
+    else if ((m = tok.match(/^([WB])(\d+)-(\d+)$/))) for (let i = +m[2]; i <= +m[3]; i++) ids.push(m[1] + i);
+    else if (tok === "ALGORITHM") ids = ["ALGO"];
+    else if (tok === "KNOB") ids = ["K1", "K2", "K3", "K4"];
+    else ids = [tok];
+    out.push({ ids: ids.filter((i) => ctl[i]), hold });
+  }
+  return out;
+}
+let hlColor = "#fff";
+function highlight(combo, color) {
+  svg.querySelectorAll(".ctl.on").forEach((g) => g.classList.remove("on", "held"));
+  const B = document.getElementById("badges"); B.innerHTML = "";
+  if (!combo) return;
+  const steps = parseCombo(combo);
+  svg.style.setProperty("--hl", color || hlColor);
+  const placed = {};
+  steps.forEach((st, i) => {
+    st.ids.forEach((id) => ctl[id].classList.add("on", ...(st.hold ? ["held"] : [])));
+    if (!st.ids.length) return;
+    const g = ctl[st.ids[0]], k = st.ids[0], n = (placed[k] = (placed[k] || 0) + 1);
+    const b = el("g", { class: "badge" }, B);
+    const x = g.cx + (n - 1) * 30, y = Math.max(16, g.cy - 14);
+    el("circle", { cx: x, cy: y, r: 13 }, b);
+    txt(b, x, y + 5, st.hold ? "H" : String(i + 1), 15, "#000");
+    if (st.hold) { const t = txt(b, x + 34, y + 5, "HOLD", 13, "#fff"); t.setAttribute("stroke", "#000"); t.setAttribute("stroke-width", "4"); t.setAttribute("paint-order", "stroke"); }
+  });
+}
+function comboLabel(c) {
+  return parseCombo(c).map((st, i) => {
+    const raw = c.split(/\s+/)[i].replace("~", "");
+    let name = raw.replace(/^W(\d+)-(\d+)$/, "WHITE $1-$2").replace(/^B(\d+)-(\d+)$/, "BLACK $1-$2").replace(/^W(\d+)$/, "WHITE $1").replace(/^B(\d+)$/, "BLACK $1")
+      .replace(/^W$/, "A STEP").replace(/^B$/, "BLACK 1-6").replace(/^K(\d)$/, "KNOB $1");
+    return (st.hold ? "HOLD " : "") + name;
+  }).join(" + ");
+}
+
+// ---------------------------------------------------------------- views and routing
+const views = { guide: document.getElementById("guide"), panel: document.getElementById("panel"), glossary: document.getElementById("glossary") };
+const chapters = [...document.querySelectorAll("article.ch")];
+let curView = "guide", curCh = chapters[0].id;
+function showView(v) {
+  curView = v;
+  for (const [k, e] of Object.entries(views)) e.hidden = k !== v;
+  document.querySelectorAll("nav.views button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.view === v)));
+}
+function showChapter(id, scroll = true) {
+  const i = chapters.findIndex((c) => c.id === id); if (i < 0) return;
+  curCh = id;
+  chapters.forEach((c, j) => (c.hidden = j !== i));
+  const c = chapters[i];
+  document.documentElement.style.setProperty("--cc", `var(--${COL[+c.dataset.c]})`);
+  document.querySelectorAll(".toc button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === id)));
+  document.getElementById("tocsel").value = id;
+  showView("guide");
+  if (scroll) window.scrollTo(0, 0);
+}
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h === "panel") showView("panel");
+  else if (h === "glossary") showView("glossary");
+  else if (h.startsWith("g-")) { showView("glossary"); const e = document.getElementById(h); if (e) { e.scrollIntoView({ block: "center" }); e.classList.add("flash"); setTimeout(() => e.classList.remove("flash"), 1500); } }
+  else showChapter(chapters.some((c) => c.id === h) ? h : chapters[0].id);
+}
+const go = (h) => { if (location.hash === "#" + h) route(); else location.hash = h; };
+
+// ---------------------------------------------------------------- building the chapters
+function buildChapters() {
+  const toc = document.getElementById("toc"), sel = document.getElementById("tocsel");
+  let part = "";
+  chapters.forEach((c, i) => {
+    const color = `var(--${COL[+c.dataset.c]})`;
+    c.style.setProperty("--c", color);
+    c.style.setProperty("--ink", `var(--${INK[+c.dataset.c]})`);
+    if (c.dataset.part !== part) {
+      part = c.dataset.part;
+      const li = document.createElement("li"); li.className = "part"; li.textContent = part; toc.appendChild(li);
+      const og = document.createElement("optgroup"); og.label = part; sel.appendChild(og);
+    }
+    const head = document.createElement("div"); head.className = "chhead";
+    head.innerHTML = `<span class="num">${String(i).padStart(2, "0")}</span><h1></h1>`;
+    head.querySelector("h1").textContent = c.dataset.t.toUpperCase();
+    c.prepend(head);
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.dataset.id = c.id; b.style.setProperty("--cc", color);
+    b.innerHTML = `<span class="n">${String(i).padStart(2, "0")}</span><span></span>`; b.lastChild.textContent = c.dataset.t;
+    b.addEventListener("click", () => go(c.id));
+    li.appendChild(b); toc.appendChild(li);
+    const o = document.createElement("option"); o.value = c.id; o.textContent = `${String(i).padStart(2, "0")} ${c.dataset.t}`; sel.lastChild.appendChild(o);
+    // prev / next
+    const nav = document.createElement("div"); nav.className = "chnav";
+    if (i > 0) nav.innerHTML += `<button class="prev" data-go="${chapters[i - 1].id}"><small>&lt; BACK</small>${chapters[i - 1].dataset.t}</button>`;
+    if (i < chapters.length - 1) nav.innerHTML += `<button class="next" data-go="${chapters[i + 1].id}"><small>NEXT &gt;</small>${chapters[i + 1].dataset.t}</button>`;
+    c.appendChild(nav);
+  });
+  sel.addEventListener("change", () => go(sel.value));
+  // screens
+  document.querySelectorAll("figure[data-s]").forEach((f) => {
+    const n = f.dataset.s, img = document.createElement("img");
+    img.src = shot(n); img.alt = "FM-1 screen: " + (f.querySelector("figcaption")?.textContent || n).trim().slice(0, 120); img.width = 240; img.height = 240; img.loading = "lazy";
+    if (f.classList.contains("scr")) { const bez = document.createElement("div"); bez.className = "bez"; bez.appendChild(img); f.prepend(bez); }
+    else { const bez = document.createElement("div"); bez.className = "bez"; bez.appendChild(img); f.prepend(bez); img.addEventListener("click", () => bigShot(n, f.querySelector("figcaption")?.textContent || "")); }
+  });
+  // kbd chips: black / white key styles
+  document.querySelectorAll("kbd").forEach((k) => { if (/^W\d/.test(k.textContent)) k.classList.add("k-w"); if (/^B\d/.test(k.textContent)) k.classList.add("k-b"); });
+  // machines
+  const rows = document.getElementById("machrows");
+  for (const [p, f, what] of MACH) rows.insertAdjacentHTML("beforeend", `<tr><td><span class="pill${f ? " fill" : ""}">${p}</span></td><td>${what}</td></tr>`);
+  const ref = document.getElementById("machref");
+  for (const [p, f, what, pages] of MACH) {
+    let h = `<h2><span class="pill${f ? " fill" : ""}">${p}</span> ${what.toUpperCase()}</h2><dl class="knobs">`;
+    for (const [pg, ks] of pages) { h += `<dt class="pg">${pg}</dt>`; ks.split(" ").forEach((k, i) => { if (k !== "-") h += `<dt>K${i + 1} ${k}</dt><dd>${KNOBTXT[k] || ""}</dd>`; }); }
+    if (f) h += `<dt class="pg">ENV</dt><dt>DEC</dt><dd>The 808 machine's own decay (how long it rings).</dd>`;
+    ref.insertAdjacentHTML("beforeend", h + "</dl>");
+  }
+}
+
+// ---------------------------------------------------------------- glossary view + pop-up
+function buildGlossary() {
+  const list = document.getElementById("glist"), az = document.getElementById("az");
+  const keys = Object.keys(GLOSSARY).sort((a, b) => GLOSSARY[a][0].localeCompare(GLOSSARY[b][0]));
+  const letters = new Set();
+  for (const k of keys) {
+    const [t, d, ch] = GLOSSARY[k], L = t[0];
+    const card = document.createElement("div"); card.className = "gitem"; card.id = "g-" + k;
+    if (!letters.has(L)) { letters.add(L); card.dataset.letter = L; }
+    const cc = chapters.find((c) => c.id === ch);
+    card.style.setProperty("--gc", cc ? `var(--${COL[+cc.dataset.c]})` : "#fff");
+    card.innerHTML = `<h3></h3><p></p><div class="go"></div>`;
+    card.querySelector("h3").textContent = t; card.querySelector("p").textContent = d;
+    if (cc) card.querySelector(".go").innerHTML = `<button data-go="${ch}">READ: ${cc.dataset.t.toUpperCase()}</button>`;
+    const cb = COMBOS.find((r) => r.length > 1 && r[2] === k);
+    if (cb) card.querySelector(".go").insertAdjacentHTML("beforeend", `<button data-combo="${cb[0]}">SHOW ON PANEL</button>`);
+    list.appendChild(card);
+  }
+  for (const L of letters) { const b = document.createElement("button"); b.textContent = L; b.addEventListener("click", () => list.querySelector(`[data-letter="${L}"]`).scrollIntoView({ block: "start" })); az.appendChild(b); }
+}
+let pop = null;
+function closePop() { if (pop) { pop.remove(); pop = null; } }
+function glossPop(k, anchor) {
+  closePop();
+  const g = GLOSSARY[k]; if (!g) return;
+  const ch = chapters.find((c) => c.id === g[2]);
+  pop = document.createElement("div"); pop.className = "gpop"; pop.setAttribute("role", "dialog");
+  pop.style.setProperty("--ink", ch ? `var(--${INK[+ch.dataset.c]})` : "var(--ink3)");
+  pop.innerHTML = `<h4></h4><p></p><div class="go"></div>`;
+  pop.querySelector("h4").textContent = g[0]; pop.querySelector("p").textContent = g[1];
+  const goDiv = pop.querySelector(".go");
+  if (ch && ch.id !== curCh) goDiv.insertAdjacentHTML("beforeend", `<button data-go="${ch.id}">READ CHAPTER</button>`);
+  goDiv.insertAdjacentHTML("beforeend", `<button data-go="g-${k}">GLOSSARY</button>`);
+  const cb = COMBOS.find((r) => r.length > 1 && r[2] === k);
+  if (cb) goDiv.insertAdjacentHTML("beforeend", `<button data-combo="${cb[0]}">SHOW ON PANEL</button>`);
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let x = Math.min(Math.max(16, r.left), innerWidth - pw - 16), y = r.bottom + 8;
+  if (y + ph > innerHeight - 8) y = Math.max(8, r.top - ph - 8);
+  pop.style.left = x + "px"; pop.style.top = y + "px";
+}
+
+// ---------------------------------------------------------------- panel view: combos list, info card; the modal
+function buildCombos() {
+  const box = document.getElementById("combos");
+  for (const r of COMBOS) {
+    if (r.length === 1) { box.insertAdjacentHTML("beforeend", `<h3>${r[0]}</h3>`); continue; }
+    const b = document.createElement("button"); b.dataset.c = r[0]; b.setAttribute("aria-pressed", "false");
+    b.innerHTML = `<span class="keys"></span><span class="what"></span>`;
+    b.querySelector(".keys").textContent = comboLabel(r[0]); b.querySelector(".what").textContent = r[1];
+    b.addEventListener("click", () => selectCombo(r));
+    box.appendChild(b);
+  }
+}
+function selectCombo(r) {
+  document.querySelectorAll("#combos button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.c === r[0])));
+  highlight(r[0], "#fff");
+  document.getElementById("pscr").setAttribute("href", shot(r[3] || "01_poweron"));
+  const g = GLOSSARY[r[2]], info = document.getElementById("info");
+  info.style.setProperty("--ink", "var(--ink3)");
+  info.innerHTML = `<h3></h3><p class="k"></p>${r[3] ? `<img alt="" src="${shot(r[3])}">` : ""}<p class="d"></p><div class="rel"></div>`;
+  info.querySelector("h3").textContent = comboLabel(r[0]); info.querySelector(".k").textContent = r[1];
+  if (g) { info.querySelector(".d").textContent = g[1]; info.querySelector(".rel").innerHTML = `<button data-go="${g[2]}">READ THE CHAPTER</button><button data-go="g-${r[2]}">GLOSSARY: ${g[0]}</button>`; }
+  if (innerWidth < 860) info.scrollIntoView({ block: "nearest" });
+}
+function controlInfo(id) {
+  highlight(id, "#fff");
+  const info = document.getElementById("info");
+  let t, d;
+  if (CTRL_INFO[id]) [t, d] = CTRL_INFO[id];
+  else if (id[0] === "W") { const n = +id.slice(1); t = "WHITE KEY " + n; d = `KEY mode: plays a note. SEQ mode: step ${n} of the page shown. LOCKS mode: ${n <= 8 ? "a LOCKS key." : "nothing."} PERF: ${n <= 8 ? "macro M" + n : n <= 12 ? "a fade time" : "a beat repeat"}.`; }
+  else { const n = +id.slice(1); t = "BLACK KEY " + n; d = `KEY mode: plays a note. SEQ mode: ${n <= 6 ? "picks track " + n + "." : n === 7 ? "the FX track." : "step page " + (n - 7) + "."}${n <= 6 ? " With OCT+ held: mute track " + n + "." : ""}`; }
+  info.innerHTML = `<h3></h3><p></p><div class="rel"></div>`;
+  info.querySelector("h3").textContent = t; info.querySelector("p").textContent = d;
+  const rel = info.querySelector(".rel");
+  COMBOS.filter((r) => r.length > 1 && parseCombo(r[0]).some((s) => s.ids.includes(id))).slice(0, 10).forEach((r) => {
+    const b = document.createElement("button"); b.textContent = comboLabel(r[0]) + ": " + r[1]; b.addEventListener("click", () => selectCombo(r)); rel.appendChild(b);
+  });
+}
+function bigShot(n, cap) {
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="box" role="dialog" aria-modal="true"><div class="bar"><b></b><button class="close">CLOSE</button></div><img class="big" alt=""><p class="steps2"></p></div>`;
+  m.querySelector("b").textContent = cap.toUpperCase(); m.querySelector("img").src = shot(n);
+  document.body.appendChild(m);
+  const close = () => m.remove();
+  m.addEventListener("click", (e) => { if (e.target === m || e.target.classList.contains("close")) close(); });
+  m.querySelector(".close").focus();
+}
+function comboModal(c, title) {
+  showView("panel"); location.hash = "panel";
+  const r = COMBOS.find((x) => x.length > 1 && x[0] === c) || [c, title || "", null, null];
+  selectCombo(r);
+  document.getElementById("fm1").scrollIntoView({ block: "start" });
+}
+
+// ---------------------------------------------------------------- search
+function buildSearch() {
+  const q = document.getElementById("q"), res = document.getElementById("qres");
+  const items = [];
+  chapters.forEach((c) => items.push({ k: "CHAPTER", t: c.dataset.t, s: (c.dataset.t + " " + c.textContent).toLowerCase(), go: c.id }));
+  for (const [k, g] of Object.entries(GLOSSARY)) items.push({ k: "GLOSSARY", t: g[0], s: (g[0] + " " + g[3].join(" ") + " " + g[1]).toLowerCase(), go: "g-" + k, w: 2 });
+  for (const r of COMBOS) if (r.length > 1) items.push({ k: "COMBO", t: comboLabel(r[0]) + ": " + r[1], s: (comboLabel(r[0]) + " " + r[1]).toLowerCase(), combo: r[0] });
+  const run = () => {
+    const v = q.value.trim().toLowerCase();
+    if (!v) { res.hidden = true; return; }
+    const hits = items.map((it) => ({ it, sc: (it.t.toLowerCase().includes(v) ? 10 : 0) + (it.s.includes(v) ? 1 + (it.w || 0) : 0) })).filter((h) => h.sc).sort((a, b) => b.sc - a.sc).slice(0, 12);
+    res.innerHTML = hits.length ? "" : `<button disabled>NOTHING FOUND</button>`;
+    for (const { it } of hits) {
+      const b = document.createElement("button"); b.innerHTML = `<span class="k">${it.k}</span><span></span>`; b.lastChild.textContent = it.t;
+      b.addEventListener("click", () => { res.hidden = true; q.value = ""; if (it.combo) comboModal(it.combo); else go(it.go); });
+      res.appendChild(b);
+    }
+    res.hidden = false;
+  };
+  q.addEventListener("input", run);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") { const b = res.querySelector("button:not([disabled])"); if (b) b.click(); } if (e.key === "Escape") { res.hidden = true; q.blur(); } });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) res.hidden = true; });
+}
+
+// ---------------------------------------------------------------- one click handler for everything
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  const gEl = t.closest("i.g");
+  if (gEl) { const k = ALIAS[(gEl.dataset.g || gEl.textContent).toLowerCase().trim()]; if (k) { glossPop(k, gEl); e.stopPropagation(); return; } }
+  if (pop && !t.closest(".gpop")) closePop();
+  const gb = t.closest("[data-go]"); if (gb) { closePop(); go(gb.dataset.go); return; }
+  const cbt = t.closest("[data-combo]"); if (cbt) { closePop(); comboModal(cbt.dataset.combo); return; }
+  const cb = t.closest("a.cb"); if (cb) { e.preventDefault(); comboModal(cb.dataset.c, cb.textContent); return; }
+  const k = t.closest("kbd"); if (k) { comboModal(k.dataset.c || k.textContent.trim().replace(/^ALGORITHM$/, "ALGO"), k.textContent); return; }
+  const v = t.closest("nav.views button"); if (v) { go(v.dataset.view === "guide" ? curCh : v.dataset.view); return; }
+  const c = t.closest("svg.fm1 .ctl"); if (c) { controlInfo(c.dataset.id); return; }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closePop(); document.querySelector(".modal")?.remove(); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest("svg.fm1 .ctl")) { e.preventDefault(); controlInfo(e.target.closest(".ctl").dataset.id); }
+  if (curView !== "guide" || e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = chapters.findIndex((c) => c.id === curCh);
+  if (e.key === "ArrowRight" && i < chapters.length - 1) go(chapters[i + 1].id);
+  if (e.key === "ArrowLeft" && i > 0) go(chapters[i - 1].id);
+});
+document.getElementById("seqlab").addEventListener("change", (e) => svg.querySelectorAll(".seqlab").forEach((t) => (t.style.display = e.target.checked ? "" : "none")));
+document.querySelectorAll("a.cb").forEach((a) => { a.href = "#panel"; a.setAttribute("role", "button"); });
+document.querySelectorAll("kbd, i.g").forEach((x) => { x.tabIndex = 0; x.setAttribute("role", "button"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches && e.target.matches("kbd, i.g")) e.target.click(); });
+
+buildPanel();
+buildChapters();
+buildGlossary();
+buildCombos();
+buildSearch();
+addEventListener("hashchange", route);
+route();
+</script>

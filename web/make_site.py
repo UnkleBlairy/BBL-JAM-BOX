@@ -90,6 +90,10 @@ def main(pkg, version, out):
     (out / "webapp" / "samples" / "index.html").write_text(smp, encoding="utf-8")
     (out / "webapp" / "mirror").mkdir(parents=True, exist_ok=True)   # the screen mirror (test; no LIB)
     shutil.copy(HERE / "mirror.html", out / "webapp" / "mirror" / "index.html")
+    if model == "FM-1":                             # the manual (web/manual/build.py: one file, the FM-1's for now)
+        import subprocess
+        subprocess.run([sys.executable, str(HERE / "manual" / "build.py"), str(out / "webapp" / "manual")], check=True)
+        (out / "webapp" / "manual" / "fragment.html").unlink()
     shutil.copy(pkg, fw / name)
     lic = HERE.parent / "LICENSES"                  # the package holds JieLi SDK files (Apache-2.0): their
     (fw / "LICENSES").mkdir(exist_ok=True)          # licence travels next to it, with Felucca's own

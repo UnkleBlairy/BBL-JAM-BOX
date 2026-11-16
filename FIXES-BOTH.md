@@ -126,3 +126,10 @@ the CPU test readouts (above).
 - Elite read of the reverb + delay on core 1 (2026-11-16, build 2937203; 8BD 8SD 8HH MONO MONO FMSYN, 30 s): second core
   fine (bad 0, gave 0, supply 7 / 15), cuts 0, late 0, worst half 62-86 % (one single over 85), verb on core 0 0-2 %.
   Before the move the Elite read up to 106 % with a cut and late blocks. Sampler not in this pattern.
+
+## Manual (2026-11-16)
+
+- FM-1 manual, first edition for members: web/manual (manual.html + build.py: one file with the font, logo and 72
+  emulator screens; make_site.py puts it at webapp/manual/ on the FM-1 site). Screens from tools/manual_shots (emu_shot,
+  FM-1 layout). Printed button names (FX = sound pages, EDIT = effects). Elite: needs its own copy later (its controls by
+  position, faders, pads, MIX 1-4 pages); the chapters and glossary carry over.
