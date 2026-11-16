@@ -6,7 +6,7 @@ The big one before version 1: slides, a new reverb, the ALL controls, a much cle
 processor core, and a manual. The first build for the M-VAVE SMK-37 Elite comes with it.
 
 ### New
-- **A manual** (manual.html in this folder, and on the website): a walk-through from switching on to a full jam, with
+- **A manual** (BBL-JAM-BOX-manual.html in this folder: open it in your browser): a walk-through from switching on to a full jam, with
   real screens, a clickable FM-1 that lights up every key combo, and a glossary you can tap from anywhere.
 - **Slides.** In SEQ mode hold two steps for half a second: the slide menu. TYPE (PITCH, PARAM or BOTH), CURVE and MODE.
   Notes glide, locked knobs glide from one step's lock to the other's, and chords glide note by note.
