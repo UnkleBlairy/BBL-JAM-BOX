@@ -84,7 +84,7 @@ footer nav a { margin: 0 8px; color: #fff; }
   <p><button id="go" class="go" disabled data-t="install"></button></p>
 </section>
 
-<details class="pop c3">
+<details class="pop c3" id="file-box">
   <summary data-t="fileTitle"></summary>
   <p class="small" data-t="fileHelp"></p>
   <p><label><span data-t="fileLabel"></span><br><input id="pkg-file" type="file" accept=".fwsc"></label></p>
@@ -123,6 +123,7 @@ const TEXT = {
     install: "インストール", other: "English",
     fileTitle: "ファイルからインストール（メンバー先行版など）",
     fileHelp: "受け取った BBL JAM BOX の .fwsc ファイルを選び、上の「インストール」を押してください。ファイルはこのブラウザ内で確認され、サーバーには送られません。",
+    fileFirst: "下の「ファイルからインストール」で、受け取った .fwsc ファイルを選んでください。",
     fileLabel: "BBL JAM BOX の .fwsc ファイル", fileReady: "インストールの準備完了: ", fileBad: "BBL JAM BOX のファイルではありません: ",
     editor: "エディタ（インストール後、パソコンから音色やシーケンスを編集）",
     direct: "USB ケーブルはパソコンに直接つないでください（USB ハブは使わないでください。途中で切れて FM-1 が止まることがあります）。先に FM-1 を充電し、「完了しました」と出るまで離れないでください。パソコンをスリープさせたり、このページを閉じたり再読み込みしたりしないでください。問題が起きたら、再読み込みの前に下のメッセージをコピーしてください。Probe や Transporter などの機材は不要です。",
@@ -168,6 +169,7 @@ const TEXT = {
     install: "Install", other: "日本語",
     fileTitle: "Install from a file (members' previews)",
     fileHelp: "Choose the BBL JAM BOX .fwsc file you were given, then press Install above. The browser checks the file itself; it is not sent anywhere.",
+    fileFirst: "Choose the .fwsc file you were given in \"Install from a file\" below.",
     fileLabel: "BBL JAM BOX .fwsc file", fileReady: "Ready to install: ", fileBad: "Not a BBL JAM BOX file: ",
     editor: "Editor (after installing: edit sounds and sequences from the computer)",
     direct: "Connect the USB cable directly to the computer: NO USB HUB (a hub can drop the connection and leave the FM-1 stuck). Charge the FM-1 first, and stay with it until it says Done: don't let the computer sleep, and don't close or refresh this page. If something goes wrong, copy the message below before refreshing. No probe or Transporter is needed.",
@@ -239,6 +241,7 @@ window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault
 
 (async () => {
   if (!navigator.requestMIDIAccess) { sayK("nomidi"); return; }
+  if (!meta.pkg) { $("file-box").open = true; sayK("fileFirst"); return; }   // (no package on the site: from a file only)
   try {
     const r = await fetch(meta.pkg, { cache: "no-cache" });   // always ask the server: a new build keeps the name
     if (!r.ok) throw new Error(`${meta.pkg}: HTTP ${r.status}`);

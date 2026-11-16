@@ -9,7 +9,10 @@
   webapp/installer/index.html index_pkg.html, self-contained (fm1pkg.js, fm1ota.js, metadata inlined)
   src/                        not touched
 
-  web/make_site.py build/felucca-X.Y.fwsc X.Y OUT_DIR
+  web/make_site.py build/felucca-X.Y.fwsc X.Y OUT_DIR [--no-bundle]
+
+--no-bundle: the package is not put on the site (a members' preview only they have): the page installs only from a
+file the user chooses ("Install from a file", opened); the package still sets the model and the version shown.
 
 The package must be one made by tools/fm1pkg_make.py (Felucca's own loader, no vendor files).
 Its identity (FM-1_9xx) is read from the package; the device must report it after
@@ -45,7 +48,7 @@ def inline_look(page, name):
     return page
 
 
-def main(pkg, version, out):
+def main(pkg, version, out, bundle=True):
     pkg, out = Path(pkg), Path(out)
     raw = pkg.read_bytes()
     product = product_of(raw)
@@ -59,7 +62,7 @@ def main(pkg, version, out):
         strip_module((HERE / "fm1ota.js").read_text(encoding="utf-8")) + "\n" + \
         strip_module((HERE / "fm1backup.js").read_text(encoding="utf-8"))
     name = f"bbl-jam-box-{re.sub(r'[^A-Za-z0-9.-]', '-', version)}.fwsc"
-    meta = json.dumps({"version": version, "product": product, "pkg": "../../firmware/" + name})
+    meta = json.dumps({"version": version, "product": product, "pkg": "../../firmware/" + name if bundle else None})
     for mark in ("/*LIB*/", "/*META*/"):
         if html.count(mark) != 1:
             raise SystemExit(f"index_pkg.html must contain {mark} once; update make_site.py")
@@ -68,7 +71,8 @@ def main(pkg, version, out):
     if model != "FM-1":                             # (an SMK build's page: its model's name, no way back to the FM-1's V15)
         for a, b in (("const t = (k) => TEXT[lang][k];", f'const t = (k) => TEXT[lang][k].replace(/FM-1/g, "{model}");'),
                      ('<details class="pop c1">', '<details class="pop c1" style="display:none">'),
-                     ("/^FM-1_9\\d\\d$/", f"/^{model}_9\\d\\d$/")):
+                     ("/^FM-1_9\\d\\d$/", f"/^{model}_9\\d\\d$/"),
+                     ("M-VAVE and FM-1 are trademarks", f"M-VAVE and {model} are trademarks")):
             if html.count(a) != 1:
                 raise SystemExit(f"index_pkg.html: {a!r} must be there once; update make_site.py")
             html = html.replace(a, b)
@@ -94,7 +98,8 @@ def main(pkg, version, out):
         import subprocess
         subprocess.run([sys.executable, str(HERE / "manual" / "build.py"), str(out / "webapp" / "manual")], check=True)
         (out / "webapp" / "manual" / "fragment.html").unlink()
-    shutil.copy(pkg, fw / name)
+    if bundle:
+        shutil.copy(pkg, fw / name)
     lic = HERE.parent / "LICENSES"                  # the package holds JieLi SDK files (Apache-2.0): their
     (fw / "LICENSES").mkdir(exist_ok=True)          # licence travels next to it, with Felucca's own
     names = sorted(f.name for f in lic.glob("*.txt"))
@@ -120,12 +125,15 @@ def main(pkg, version, out):
             home = home.replace(a, b)
         home = home.replace("FM-1", model)
     (out / "index.html").write_text(home, encoding="utf-8")
-    shutil.copy(HERE.parent / "FLASHING_GUIDE.txt", out / "FLASHING_GUIDE.txt")   # the guide, linked from it
+    if model == "FM-1":                             # (the FM-1's guide; an SMK's home page doesn't link it)
+        shutil.copy(HERE.parent / "FLASHING_GUIDE.txt", out / "FLASHING_GUIDE.txt")
     (out / ".nojekyll").write_text("")              # GitHub Pages: serve the files as they are
-    print(f"site: {out}: webapp/installer ({len(html)} B), firmware/{name} ({len(raw)} B, {product})")
+    print(f"site: {out}: webapp/installer ({len(html)} B), " +
+          (f"firmware/{name} ({len(raw)} B, {product})" if bundle else f"no package on the site ({product}: from a file)"))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    args = [a for a in sys.argv[1:] if a != "--no-bundle"]
+    if len(args) != 3:
         sys.exit(__doc__)
-    main(*sys.argv[1:4])
+    main(*args, bundle="--no-bundle" not in sys.argv)
