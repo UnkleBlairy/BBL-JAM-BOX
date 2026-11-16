@@ -110,3 +110,8 @@ works up to 02ef34d (tried on a copy, 2026-11-15); from knob smoothing (a345f63)
 MIX, the board layer) that main doesn't have, so they clash. The simpler way: bring the whole branch to main (the
 Elite-only commits don't change the FM-1's firmware) and, in the same step, keep the FM-1 on one core and leave out
 the CPU test readouts (above).
+
+## 2026-11-16
+
+- [x] **Sampler starts on slot 1 (S01) on every track** (Blair; was track n = slot n, so track 4 showed S04). ui.c
+  machine_defaults_p. Shared code, both builds. Not yet checked on either machine.

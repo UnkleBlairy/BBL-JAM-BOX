@@ -417,7 +417,7 @@ Build flags: `FELUCCA_SIMPLE=1` and `FELUCCA_FM4=1`.
   full ENV). OSC 1: PITCH STRCH START LEN, OSC 2: MODE (icons ONCE LOOP PING
   REV) SLOT (S01..S32) LOFI LEVEL, page 3 = GATE (P_LN2: KEY = the note's
   length, 1/16..BAR = loops play that long; one-shots always play to the end).
-  Track n starts on slot n. ENV and FILTER work (DIGITAL's filter).
+  Every track starts on slot 1 (S01). ENV and FILTER work (DIGITAL's filter).
 - START / LEN = a window of LEN's size that START slides, the same size, until its end meets the sample's end: then
   START keeps going and the window shrinks (to 64 samples at the very end; eng_sampler.c smp_window). Each grain
   keeps the loop it started with (smp_v_t g[3]), so a resize fades in at the next grain. The LEN knob always shows the real

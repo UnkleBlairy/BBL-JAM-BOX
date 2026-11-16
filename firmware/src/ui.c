@@ -1677,11 +1677,11 @@ static void machine_defaults_p(const track_t *t, int16_t *p)   /* (into p: t's v
         p[P_FE_AMT] = 0;
         p[P_FLT_KTR] = 0;
         p[P_ED_FLT] = p[P_ED_PIT] = p[P_LD_FLT] = 0;
-    } else if (m->engine == ENGI_SAMPLER) {           /* the sampler: LEVEL, GATE, track n's slot n */
+    } else if (m->engine == ENGI_SAMPLER) {           /* the sampler: LEVEL, GATE, slot 1 on every track */
         p[P_LN0] = 100;
         p[P_LN2] = TP[P_LN2].def;
         p[P_DIST] = 0;                                /* SCRUB: off */
-        p[P_E5] = (int16_t)(trk_index(t) % SMP_MAX);
+        p[P_E5] = 0;                                  /* SLOT: S01 (Blair) */
     } else if (m->engine == ENGI_DIGITAL && m->sub == 0u) {   /* FM SYN: its modulators' envelopes, FB, DTUN */
         for (i = P_FM3_ATK; i <= P_FM4_LEVEL; i++)
             p[i] = TP[i].def;
