@@ -147,3 +147,10 @@ the CPU test readouts (above).
   A saved last jam still comes back as it was.
 - [x] Track 5 starts as MONO too (Blair's own init), power-on and CLEAR ALL: engines.c TRK_MACH (a machine per track over
   TRK_DEF's preset). Both built; checked in emu_shot: FMBD FMSD FMHH SMPL MONO FMSYN.
+
+## MIDI (2026-11-25)
+
+- FM-1: MIDI in and clock sync **Confirmed** by Blair ("all good"; nothing changed, on the 0.9 code; USB or TRS not said).
+- SMK-37 Elite: MIDI in and sync over USB not checked yet (Blair, next time).
+- Elite TRS to FM-1 TRS not checked: the Elite's jack is an OUT and this build has no driver for it (FELUCCA_UART 0,
+  UART1 TX on PC7 per felucca.c's Pro note; pin not confirmed on the Elite), so it must be built first. The FM-1's is an IN.
