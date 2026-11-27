@@ -66,6 +66,8 @@ static uint8_t gb_have;
 
 static int name_on(void);
 static uint64_t gbs_held(void);                    /* (ui_input.c) the steps held */
+static int oa_on(void);                            /* (ui_input.c) OCT- held: knobs with automation inverted */
+static uint32_t oa_id(uint32_t k);
 static int sl_pop(void);                           /* (ui_input.c) two steps held: the slide's menu */
 static void sl_view(char *title, uint32_t n, char lab[][8], char val[][12], int16_t *ratio);
 static int acid_pop(void);                         /* (ui_input.c) a stage key held: its SLIDE pop-up */
@@ -709,6 +711,9 @@ static void gb_fill(gb_view_t *v)
             } else if (motion_param(id)) {
                 cur = motion_base_value(TSEL, id);
             }
+        } else if (!v->fx && oa_on()) {               /* OCT- held: the knobs with automation on this track (inverted) */
+            uint32_t id = oa_id(k);
+            v->alt[k] = (uint8_t)(id != 0xFFu && motion_auto_has(TSEL, id));
         } else if (FELUCCA_SIMPLE && !v->fx && kit_on()) {   /* LOCKS: a key held, its lock (inverted); else the sound's own */
             int16_t kv = (int16_t)cur;
             if (kit_shown(vp, &kv))

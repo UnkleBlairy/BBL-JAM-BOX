@@ -102,6 +102,36 @@ static uint64_t motion_lock_steps(uint32_t k)
             m |= (uint64_t)1 << (motion.event[i].place & 63u);
     return m;
 }
+/* track t's automation of id (its events, not its locks): 1 = some (OCT- held: that knob's card inverted) */
+static int motion_auto_has(const track_t *t, uint32_t id)
+{
+    uint32_t i, k = trk_index(t);
+    for (i = 0; i < motion.count; i++)
+        if ((motion.event[i].place >> 6) == k && motion.event[i].param == id)
+            return 1;
+    return 0;
+}
+/* the automation of id on track t gone (its locks stay), the value back to the sound's own. The events removed */
+static uint32_t motion_clear_auto(track_t *t, uint32_t id)
+{
+    uint32_t f = motion_guard(), k = trk_index(t), i, n = 0, gone;
+    for (i = 0; i < motion.count; i++) {
+        const motion_event_t *e = &motion.event[i];
+        if ((e->place >> 6) == k && e->param == id) continue;
+        motion.event[n++] = *e;
+    }
+    gone = motion.count - n;
+    memset(motion.event + n, 0, (MOTION_MAX - n) * sizeof motion.event[0]);
+    motion.count = (uint8_t)n;
+    if (gone && id < MOTION_N && ((motion_active[k][id / 32u] >> (id % 32u)) & 1u) &&
+        !((motion_locked[k][id / 32u] >> (id % 32u)) & 1u)) {
+        *motion_vp(t, id) = motion_base[k][id];         /* (a lock sounding now: it puts the base back itself) */
+        motion_active[k][id / 32u] &= ~(1u << (id % 32u));
+    }
+    motion_full = 0;
+    motion_unguard(f);
+    return gone;
+}
 /* the lock of track t on step / id: 1 and its value in *v, 0 = none */
 static int motion_lock_get(const track_t *t, uint32_t step, uint32_t id, int16_t *v)
 {

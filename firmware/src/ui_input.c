@@ -193,22 +193,79 @@ static void cla_clear(int all)
     lastc[song.sel % NTRK] = 0;                         /* (new steps: middle C again, till a key is played) */
     ui_message("TRACK CLEARED");
 }
+/* members' ask (pre v1): hold OCT- (alone) and the knobs whose parameter has automation on this track show inverted
+ * (as a step's locks); turn one and its automation is gone (its locks stay; SAVE held brings it back). The OCT- hold
+ * then does nothing else: the octave as before, no track clear, no CLEAR ALL. */
+static uint8_t oa_used;                                 /* (a knob was cleared in this OCT- hold) */
+static uint32_t oa_id(uint32_t k)                       /* KNOB k's automation id on the page shown, 0xFF none */
+{
+    int16_t *vp;
+    const param_desc_t *d = page_desc(cur_page(), k, &vp);
+    uint32_t id;
+    if (!d || !vp)
+        return 0xFFu;
+    if (vp >= TSEL->p && vp < TSEL->p + P_COUNT)
+        id = (uint32_t)(vp - TSEL->p);
+    else if (vp >= song.g && vp < song.g + G_COUNT)
+        id = motion_gid((uint32_t)(vp - song.g));
+    else
+        return 0xFFu;
+    return id < MOTION_N && motion_param(id) ? id : 0xFFu;
+}
+static int oa_on(void)
+{
+    return FELUCCA_SIMPLE && fm1_in.buttons == (1u << panel.btn[B_OCTDN]) && !KEYS_HELD && !ui.confirm && !ui.home &&
+           !tm_dn && !fxl_on() && motion_count(TSEL) != 0u;
+}
+static void oa_turn(uint32_t k)
+{
+    uint32_t id = oa_id(k);
+    int16_t *vp;
+    const param_desc_t *d = page_desc(cur_page(), k, &vp);
+    if (!oa_used) {
+        oa_used = 1;
+        song.octave = cla_oct;                          /* (KEY mode: the press took one off) */
+        cla_st = 0;
+        ui.msg_t = 0;
+    }
+    if (id == 0xFFu || !motion_auto_has(TSEL, id)) {
+        ui_message("NO AUTOMATION");
+        return;
+    }
+    motion_undo_take(TSEL, 0x200u | k);
+    (void)motion_clear_auto(TSEL, id);
+    motion_undo_done(TSEL);
+    ui_say(d && d->label ? d->label : "KNOB", " CLEARED");
+    ui.force = 1;
+}
 #define CLR2_MS 800u                                    /* OCT- again this soon: the clear (one press can't lose a pattern) */
 static void cla_poll(uint32_t pressed)
 {
     static uint32_t t0, t1;
     static uint8_t t1_on;                               /* (t1: the first press, for this track / the FX track) */
+    static int8_t oct1;                                 /* (the octave before the first press: back after the clear) */
     uint32_t dn = panel.btn[B_OCTDN], on = fxl_on() ? NTRK : song.sel;
-    if ((pressed >> dn) & 1u)
+    if ((pressed >> dn) & 1u) {
         t0 = fm1_ms | 1u;
+        oa_used = 0;
+        ui.force = 1;                                   /* (the inverted knobs: oa_on) */
+    }
+    if (!((fm1_in.buttons >> dn) & 1u) && oa_used) {     /* (a knob's automation cleared in this hold: nothing else) */
+        oa_used = 0;
+        cla_st = t0 = t1 = 0;
+        ui.force = 1;
+        return;
+    }
     if (!((fm1_in.buttons >> dn) & 1u)) {
         if (cla_st == 1u) {
             if (t1 && t1_on == on && (int32_t)(fm1_ms - t1) < (int32_t)CLR2_MS) {
                 cla_clear(0);
+                song.octave = oct1;                     /* (members: the next take came out 2 octaves down) */
                 t1 = 0;
             } else {
                 t1 = fm1_ms | 1u;
                 t1_on = (uint8_t)on;
+                oct1 = cla_oct;
                 ui_message("OCT- AGAIN TO CLEAR");
             }
         } else if (cla_st == 2u) {
@@ -218,7 +275,7 @@ static void cla_poll(uint32_t pressed)
         cla_st = t0 = 0;
         return;
     }
-    if (!t0 || cla_st >= 2u || (int32_t)(fm1_ms - t0) < (int32_t)CLA_MS)
+    if (!t0 || oa_used || cla_st >= 2u || (int32_t)(fm1_ms - t0) < (int32_t)CLA_MS)
         return;
     if ((fm1_in.buttons & ~(1u << dn)) || KEYS_HELD || tm_dn || ui.home || ui.confirm) {
         t0 = 0;                                         /* (OCT- with something else: not this) */
@@ -2995,6 +3052,14 @@ static void ui_input(void)
             continue;
         if (sl_knob(k, s))                              /* two steps held: the slide's knobs */
             continue;
+        if (oa_on() || (oa_used && cla_st == 2u)) {     /* OCT- held: KNOB k's automation cleared */
+            if (cla_st == 2u) {                         /* (the CLEAR ALL? question: a knob turned = not that) */
+                cla_st = 0;
+                ui.force = 1;
+            }
+            oa_turn(k);
+            continue;
+        }
         if (!FELUCCA_SIMPLE && mom_down())              /* (LFO + a knob, MOMENTARY or not: LFO's release opens no page) */
             ui.pg_down &= (uint16_t)~(1u << panel.btn[B_LFO]);
         if (kit_held() && kit_turn(k, s, kit_held())) {   /* KIT: a key held, KNOB k sets its lock */

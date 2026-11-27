@@ -11,6 +11,14 @@ doesn't change.
 Elite status: **confirmed** = Blair tried it on the Elite and said it works; **ran** = in a build Blair played or
 measured on the Elite, nothing wrong reported, but not checked on its own; **not checked** = no record of a try.
 
+## Pre v1 member requests (2026-11-27)
+
+- [ ] **OCT- double press clear: the octave back as it was** (members: the next take came out 2 octaves down). Both
+  machines; built for both, not tried on hardware yet. Mod Swapper fork: carry over.
+- [ ] **Hold OCT- + turn a knob: that knob's automation cleared** (its locks stay; SAVE held brings it back). While OCT-
+  is held the knobs with automation on the track show inverted, as a step's locks. A knob turned in the hold cancels the
+  rest of OCT-'s hold (octave back, no track clear, no CLEAR ALL?). Both machines; built for both, not tried yet.
+
 ## Elite installer with its own backup (2026-11-16)
 
 - [x] **Elite-only: the install page backs up the whole Elite first** (no Python, no admin, no jl-uboot-tool). The
