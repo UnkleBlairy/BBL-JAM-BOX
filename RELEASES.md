@@ -14,7 +14,7 @@ Who has what. `CHANGELOG.md` is the friendly version for users; this is the behi
 ## Who has what now
 
 - **Members:** 0.9 beta (FM-1; the SMK-37 Elite's from unkleblairy.github.io/BBL-JAM-BOX/elite/)
-- **Public:** 0.6.1 beta, out 2026-11-06
+- **Public:** 1.0, out 2026-11-27 (FM-1 and SMK-37 Elite, via a public Patreon post; installs from a file on the live sites)
 
 ## The releases
 
@@ -29,6 +29,7 @@ Who has what. `CHANGELOG.md` is the friendly version for users; this is the behi
 | 0.6.1 beta | Public, offered to members | 2026-11-06 | FM-1_906 | Same as 0.6 | Cleaner sound: the mix keeps its detail, FM SYN's stepped noise, MONO's false tones |
 | 0.9 beta | Members | 2026-11-16 | FM-1_909 | Slides, VERB reverb, ALL, FX LFOs, live knobs, knob smoothing, MIX meters, second core, manual | Cleaner output and mix, no pops on saves, FM SYN MIX clicks, FM PERC DC |
 | 0.9 beta (Elite) | Members | 2026-11-16 | SMK-37 Elite_909 | First SMK-37 Elite build: the same 0.9, Elite controls; installer backs up the whole keyboard first (site /elite/, from a file only) | |
+| 1.0 | Public (FM-1 + Elite) | 2026-11-27 | FM-1_910 / SMK-37 Elite_910 | 0.9 for everyone; hold OCT- + knob clears that knob's automation | OCT- double clear kept the octave down; fixes untested on hardware at release |
 
 Public users jump from 0.2 to 0.6.1, so the public changelog has to cover 0.3 to 0.6 as well.
 

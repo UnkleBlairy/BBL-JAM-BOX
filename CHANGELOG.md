@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0 (2026-11-27, public: FM-1 and SMK-37 Elite)
+
+Version 1: everything from the members' 0.9 beta, now for everyone, plus fixes from members' reports. If you are coming
+from the public 0.6.1, read 0.9 below too: that's where the big changes are (slides, VERB, ALL, a cleaner sound, the manual).
+
+### New
+- **Clear one knob's automation**: hold OCT- and the knobs with automation on that page show inverted (like locks).
+  Turn one of them: its automation is cleared, the rest stay.
+- **The SMK-37 Elite** gets its first public build (the same 1.0, Elite controls; the installer backs up the whole keyboard first).
+
+### Fixes
+- OCT- twice (clear) no longer drops the octave by one.
+- MIDI in and sync checked on the FM-1.
+
 ## 0.9 beta (2026-11-16, members)
 
 The big one before version 1: slides, a new reverb, the ALL controls, a much cleaner and smoother sound, a second
