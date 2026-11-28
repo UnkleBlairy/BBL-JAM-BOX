@@ -47,6 +47,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .tick { display: flex; align-items: flex-start; gap: 8px; }
 input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 .small { font-size: 14px; color: #555; }
+select { font: inherit; letter-spacing: inherit; color: #000; padding: 4px 8px; border-radius: 8px; border: 2px solid #000; background: #fff; max-width: 100%; }
+.vers { width: 100%; border-collapse: collapse; font-size: 14px; }
+.vers td { padding: 6px 4px; border-top: 1px solid #ccc; vertical-align: top; }
+.vers td:first-child { white-space: nowrap; }
 progress { display: block; width: 100%; height: 12px; margin: 18px 0 0; appearance: none; -webkit-appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: #333; }
 progress::-webkit-progress-bar { background: #333; }
 progress::-webkit-progress-value { background: var(--t5); }
@@ -75,12 +79,23 @@ footer nav a { margin: 0 8px; color: #fff; }
   <p class="warn" data-t="warn"></p>
   <p class="small" data-t="direct"></p>
   <p class="small" data-t="beta"></p>
-  <p class="small"><span data-t="brick"></span>
-    <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
+  <p class="small"><span data-t="brick" id="brick"></span>
+    <a id="brick-link" href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener">FM-1-transporter</a></p>
+  <div id="full-backup" hidden>
+    <p class="small" data-t="fullIntro"></p>
+    <p class="small"><label class="tick"><input id="full-skip" type="checkbox"> <span data-t="fullSkip"></span></label></p>
+  </div>
+  <p id="ver-row" hidden><label><span data-t="verLabel"></span> <select id="ver"></select></label></p>
   <p><button id="go" class="go" disabled data-t="install"></button></p>
 </section>
 
-<details class="pop c3">
+<details class="pop c2" id="vers-box" hidden>
+  <summary data-t="allTitle"></summary>
+  <p class="small" data-t="allHelp"></p>
+  <table class="vers" id="vers"></table>
+</details>
+
+<details class="pop c3" id="file-box">
   <summary data-t="fileTitle"></summary>
   <p class="small" data-t="fileHelp"></p>
   <p><label><span data-t="fileLabel"></span><br><input id="pkg-file" type="file" accept=".fwsc"></label></p>
@@ -113,10 +128,10 @@ footer nav a { margin: 0 8px; color: #fff; }
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 //
-// FM-1 .fwsc packages in the browser: the package identity and the image the
+// FM-1 (and SMK-37 Pro) .fwsc packages in the browser: the package identity and the image the
 // device reads during an update.
 
-const BLOCKS = 20, BLK = 0x30, KEEP = 0x2F;
+const BLOCKS = 20, BLK = 0x30, KEEP = 0x2F, MAX_BLOCKS = 64;
 const STOCK_V15_SHA256 = "db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a";
 const STOCK_APP_SIZE = 0x8DFBC;
 const STOCK_V15_SIZE = 699956;
@@ -320,7 +335,7 @@ class Package {
   }
 }
 
-// the package identity ("FM-1_904"): one marker byte after each of the first 20 blocks
+// the package identity ("FM-1_904", "SMK-37 Pro_016"): one marker byte after each of the first 20 blocks
 function productOf(fwsc) {
   if (fwsc.length < BLOCKS * BLK) throw new Error("not an FM-1 package (too short)");
   let s = "";
@@ -331,12 +346,48 @@ function productOf(fwsc) {
   return s;
 }
 
-// the image the device addresses during an update: the .fwsc without the 20 marker bytes
-function logicalImage(fwsc) {
-  const out = new Uint8Array(fwsc.length - BLOCKS);
-  for (let i = 0; i < BLOCKS; i++) out.set(fwsc.subarray(i * BLK, i * BLK + KEEP), i * KEEP);
-  out.set(fwsc.subarray(BLOCKS * BLK), BLOCKS * KEEP);
+// interleave blocks: 20, then more while the marker is the unused 0x7D (the stock SMK-37 Pro v016 has 36)
+function blockCount(fwsc) {
+  let n = BLOCKS;
+  while (n < MAX_BLOCKS && (n + 1) * BLK <= fwsc.length && fwsc[n * BLK + KEEP] === 0x7D) n++;
+  return n;
+}
+
+function deinterleave(fwsc, blocks) {
+  const out = new Uint8Array(fwsc.length - blocks);
+  for (let i = 0; i < blocks; i++) out.set(fwsc.subarray(i * BLK, i * BLK + KEEP), i * KEEP);
+  out.set(fwsc.subarray(blocks * BLK), blocks * KEEP);
   return out;
+}
+
+// the logical image's flash.bin (type 0) and ota.bin (type 100) match their CRCs (as fm1_install.py files_ok)
+function filesOk(img) {
+  if (img.length < 0x40) return false;
+  const rd = (a, o, n) => a.slice(o, o + n).reduce((v, x, i) => v + x * 2 ** (8 * i), 0);
+  const h = Uint8Array.from(img.subarray(0, 0x40));
+  enc(h, 0, 0x40);
+  if (crc16(h.subarray(2, 0x40)) !== rd(h, 0, 2)) return false;
+  const count = rd(h, 8, 2);
+  if (count < 1 || count > 8 || img.length < 0x40 + 0x50 * count) return false;
+  for (let i = 0; i < count; i++) {
+    const e = Uint8Array.from(img.subarray(0x40 + i * 0x50, 0x90 + i * 0x50));
+    enc(e, 0, 0x50);
+    const typ = rd(e, 0, 2), off = rd(e, 8, 4), size = rd(e, 12, 4);
+    if (off + size > img.length) return false;
+    if ((typ === 0 || typ === 100) && crc16(img.subarray(off, off + size)) !== rd(e, 4, 2)) return false;
+  }
+  return true;
+}
+
+// the image the device addresses during an update: the .fwsc without the marker bytes (20 blocks, or the
+// detected count when the files' CRCs agree: a 20-block package can have 0x7D after block 20 by chance)
+function logicalImage(fwsc) {
+  const n = blockCount(fwsc);
+  if (n !== BLOCKS) {
+    const img = deinterleave(fwsc, n);
+    if (filesOk(img) || !filesOk(deinterleave(fwsc, BLOCKS))) return img;
+  }
+  return deinterleave(fwsc, BLOCKS);
 }
 
 async function sha256hex(bytes) {
@@ -381,6 +432,9 @@ const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IS_OTA = (id) => /^ota-/i.test(id.model);
+// two models ("ota-" aside) are exactly the same: a package installs only on its own model (the SMK-37 Pro,
+// SMK-37 Elite and MKE-P37 builds each on their own model, never an FM-1 and an SMK)
+const sameModel = (a, b) => a.replace(/^ota-/i, "") === b.replace(/^ota-/i, "");
 
 // errors carry a code the pages translate: notfound, model, stopped, noloader, lost, noreturn,
 // mismatch (detail: the identity the device reports), badreq
@@ -424,6 +478,25 @@ function parseRequest(pkt) {
   for (let i = 6; i < 14; i++) s += u[i];
   if ((~s & 0xFF) !== u[14]) return null;
   return { fl: u[6], addr: (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0, len: u[11] | (u[12] << 8) | (u[13] << 16) };
+}
+
+// SMK update loader only: the full flash backup (cmd 0x6B, read only; firmware/src/ota.c ota_flash_dump)
+function dumpRequest(addr, len) {
+  const body = [0x00, 0x59, 0x6B, 6, 0, 0, addr & 0xFF, (addr >>> 8) & 0xFF, (addr >>> 16) & 0xFF, (addr >>> 24) & 0xFF,
+    len & 0xFF, (len >> 8) & 0xFF];
+  let s = 0;
+  for (let i = 6; i < body.length; i++) s += body[i];
+  body.push(~s & 0xFF);
+  return [0xF0, ...pack7(body), 0xF7];
+}
+
+function parseDump(pkt, addr, len) {
+  const u = unpack7(pkt.slice(1, -1));
+  if (u.length !== 13 + len || u[0] !== 0 || u[1] !== 0x59 || u[2] !== 0x6B || (u[3] | u[4] << 8 | u[5] << 16) !== 6 + len) return null;
+  if (((u[6] | u[7] << 8 | u[8] << 16 | u[9] << 24) >>> 0) !== addr || (u[10] | u[11] << 8) !== len) return null;
+  let s = 0;
+  for (let i = 6; i < 12 + len; i++) s += u[i];
+  return (~s & 0xFF) === u[12 + len] ? u.slice(12, 12 + len) : null;
 }
 
 function parseIdentity(pkt) {
@@ -488,7 +561,7 @@ class Updater {
     const outs = [...this.access.outputs.values()];
     for (const input of this.access.inputs.values()) {
       if (input.state === "disconnected") continue;
-      if (!/fm-1|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
+      if (!/fm-1|smk|elite|mke-p37|starry|felucca|ota|composite|sinco|usb-midi/i.test(input.name || "")) continue;   // never probe other gear
       const output = outs.find((o) => o.name === input.name && o.state !== "disconnected");
       if (!output) continue;
       try { await input.open(); await output.open(); } catch (_) { continue; }
@@ -539,13 +612,36 @@ class Updater {
     }
   }
 
-  // full install: running firmware -> loader -> new firmware
-  async install(image, product, onStep) {
+  // the whole flash through the SMK update loader (read only), size bytes from 0; onProgress(done, size)
+  async readFlash(link, size, onProgress) {
+    const out = new Uint8Array(size), N = 512;
+    for (let addr = 0; addr < size; addr += N) {
+      let data = null;
+      for (let tries = 0; !data && tries < 4; tries++) {
+        link.drain();
+        if (!link.send(dumpRequest(addr, N))) throw fail("lost", "the update loader was disconnected during the backup");
+        const end = Date.now() + 2000;
+        while (!data && Date.now() < end) {
+          const p = await link.read(end - Date.now());
+          if (!p) { if (link.lost) throw fail("lost", "the update loader was disconnected during the backup"); break; }
+          data = parseDump(p, addr, N);
+        }
+      }
+      if (!data) throw fail("nodump", `the update loader did not answer the backup read at ${addr.toString(16)}`);
+      out.set(data, addr);
+      if (onProgress) onProgress(addr + N, size);
+    }
+    return out;
+  }
+
+  // full install: running firmware -> loader -> new firmware. beforeWrite(ota): with the loader found, before
+  // anything is written (the Elite's full flash backup); a throw stops there, the device stays in update mode
+  async install(image, product, onStep, beforeWrite) {
     const step = onStep || (() => {});
     const dev = await this.find((id) => !IS_OTA(id));
     if (!dev) throw fail("notfound", "FM-1 not found (USB cable, and no other app using it?)");
     const [model] = product.split("_");
-    if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
+    if (!sameModel(dev.id.model, model)) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`); }
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
     await sleep(2000);
@@ -556,6 +652,9 @@ class Updater {
     await sleep(3000);
     const ota = await this.waitFor((id) => id.model === "ota-" + model, 30000);
     if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
+    if (beforeWrite) {
+      try { await beforeWrite(ota); } catch (e) { ota.link.close(); throw e; }
+    }
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
@@ -577,18 +676,27 @@ class Updater {
     return s2;
   }
 
-  // resume: the device is already in update mode (loader) -> true when the write finished
-  async resume(image, onStep, product = null) {
-    const model = product && product.split("_")[0];
-    const ota = await this.find((id) => model ? id.model === "ota-" + model : IS_OTA(id));
+  // resume: the device is already in update mode (loader) -> true when the write finished. product: the
+  // package's identity; the loader's model must be exactly the package's (sameModel, as install()): an SMK's
+  // loader never gets an FM-1 image nor another model's, and without the identity nothing is written
+  async resume(image, onStep, product = "", beforeWrite = null) {
+    const model = (product || "").split("_")[0];
+    const ota = await this.find(IS_OTA);
     if (!ota) return false;
+    if (!product || !sameModel(ota.id.model, model)) {
+      ota.link.close();
+      throw fail("model", `the device is in the update mode of ${ota.id.text}, the package is for ${product || "an unknown model"}`, ota.id.text);
+    }
     const step = onStep || (() => {});
+    if (beforeWrite) {
+      try { await beforeWrite(ota); } catch (e) { ota.link.close(); throw e; }
+    }
     const result = await this.write(ota, image, step);
     if (!result.finished) return false;
     if (product) {
       step("reboot");
       await sleep(3000);
-      const back = await this.waitFor((id) => id.model === model, 40000);
+      const back = await this.waitFor((id) => !IS_OTA(id) && sameModel(id.model, model), 40000);
       if (!back) throw fail("noreturn", "The FM-1 did not return after resuming the write.");
       back.link.close();
       if (back.id.text !== product) throw fail("mismatch", "The FM-1 reports a different firmware after resuming.", back.id.text);
@@ -780,8 +888,11 @@ const TEXT = {
     intro: "FM-1 を USB で接続してください。（Chrome か Edge で使えます）",
     warn: "書き込み中は USB を抜かないでください。",
     install: "インストール", other: "English",
+    verLabel: "バージョン", verLatest: "（最新）", allTitle: "すべてのバージョン（以前に戻す）",
+    allHelp: "上の「バージョン」で選ぶと、そのバージョンをインストールします。ファイルのダウンロードもできます。", dl: "ダウンロード",
     fileTitle: "ファイルからインストール（メンバー先行版など）",
     fileHelp: "受け取った BBL JAM BOX の .fwsc ファイルを選び、上の「インストール」を押してください。ファイルはこのブラウザ内で確認され、サーバーには送られません。",
+    fileFirst: "下の「ファイルからインストール」で、受け取った .fwsc ファイルを選んでください。",
     fileLabel: "BBL JAM BOX の .fwsc ファイル", fileReady: "インストールの準備完了: ", fileBad: "BBL JAM BOX のファイルではありません: ",
     editor: "エディタ（インストール後、パソコンから音色やシーケンスを編集）",
     direct: "USB ケーブルはパソコンに直接つないでください（USB ハブは使わないでください。途中で切れて FM-1 が止まることがあります）。先に FM-1 を充電し、「完了しました」と出るまで離れないでください。パソコンをスリープさせたり、このページを閉じたり再読み込みしたりしないでください。問題が起きたら、再読み込みの前に下のメッセージをコピーしてください。Probe や Transporter などの機材は不要です。",
@@ -810,13 +921,26 @@ const TEXT = {
     badpkg: "インストールするファイルが壊れています。ページを再読み込みしてください。",
     leave: "書き込み中です。ページを閉じないでください。",
     license: "GPL-3.0、無保証。ソース:",
+    directSmk: "USB ケーブルはパソコンに直接つないでください（USB ハブは使わないでください。途中で切れて FM-1 が止まることがあります）。「完了しました」と出るまで離れないでください。パソコンをスリープさせたり、このページを閉じたり再読み込みしたりしないでください。問題が起きたら、再読み込みの前に下のメッセージをコピーしてください。",
+    brickSmk: "万一インストールに失敗して起動しなくなった場合も、USB と全体バックアップファイルで元に戻せます。ファイルを大切に保管し、Blairy に連絡してください。",
+    fullIntro: "インストールの前に、このページが FM-1 のフラッシュ全体（1 MB、本体ごとの調整データを含む）を 2 回読み、一致を確かめてからパソコンに保存します（約 2〜5 分）。読むだけで、何も書き換えません。保存されたファイルは USB メモリやクラウドにもコピーしてください。",
+    fullSkip: "この FM-1 の全体バックアップはすでに保存済み（今回は省略）",
+    full1: "全体バックアップ 1/2 読み込み中 ", full2: "全体バックアップ 2/2 確認中 ",
+    fullBad: "バックアップが一致しませんでした。何も書き込んでいません。もう一度「インストール」を押してください。",
+    fullSaved: "全体バックアップをダウンロードフォルダに保存しました: ",
+    fullConfirm: "全体バックアップを保存しました:\n{f}\n\nダウンロードフォルダにあることを確かめ、USB メモリやクラウドにもコピーしてください（一部はこの本体だけのデータです）。\n\nOK でインストールを続けます。",
+    fullStop: "インストールを止めました。何も書き込んでいません。FM-1 は書き込みモードのままです。続けるには「インストール」を押してください。",
+    nodump: "書き込みモードがバックアップに応答しません。何も書き込んでいません。USB を挿し直してもう一度押してください。",
   },
   en: {
     intro: "Connect the FM-1 by USB. (Works in Chrome or Edge.)",
     warn: "Do not unplug the USB cable while writing.",
     install: "Install", other: "日本語",
+    verLabel: "Version", verLatest: " (latest)", allTitle: "All versions (roll back)",
+    allHelp: "Pick one under Version above and press Install to put it on, or download the file.", dl: "Download",
     fileTitle: "Install from a file (members' previews)",
     fileHelp: "Choose the BBL JAM BOX .fwsc file you were given, then press Install above. The browser checks the file itself; it is not sent anywhere.",
+    fileFirst: "Choose the .fwsc file you were given in \"Install from a file\" below.",
     fileLabel: "BBL JAM BOX .fwsc file", fileReady: "Ready to install: ", fileBad: "Not a BBL JAM BOX file: ",
     editor: "Editor (after installing: edit sounds and sequences from the computer)",
     direct: "Connect the USB cable directly to the computer: NO USB HUB (a hub can drop the connection and leave the FM-1 stuck). Charge the FM-1 first, and stay with it until it says Done: don't let the computer sleep, and don't close or refresh this page. If something goes wrong, copy the message below before refreshing. No probe or Transporter is needed.",
@@ -845,6 +969,16 @@ const TEXT = {
     badpkg: "The file to install is damaged. Reload the page.",
     leave: "Writing. Do not close the page.",
     license: "GPL-3.0, no warranty. Source:",
+    directSmk: "Connect the USB cable directly to the computer: NO USB HUB (a hub can drop the connection and leave the FM-1 stuck). Stay with it until it says Done: don't let the computer sleep, and don't close or refresh this page. If something goes wrong, copy the message below before refreshing.",
+    brickSmk: "If an install fails and the FM-1 no longer starts, it can still be brought back over USB with the full backup file: keep that file safe and contact Blairy.",
+    fullIntro: "Before installing, this page reads the FM-1's whole memory (1 MB, including its own calibration) twice, checks both reads match, and saves it to this computer (about 2-5 minutes). It only reads: nothing is changed. Copy the saved file to a USB stick or cloud drive too.",
+    fullSkip: "I already saved a full backup of this FM-1 (skip it this time)",
+    full1: "Full backup, read 1 of 2 ", full2: "Full backup, read 2 of 2 ",
+    fullBad: "The two backup reads don't match. Nothing was written. Press Install again.",
+    fullSaved: "Full backup saved to your Downloads folder: ",
+    fullConfirm: "Full backup saved:\n{f}\n\nCheck it is in your Downloads folder, and copy it to a USB stick or cloud drive too: part of it is unique to this keyboard.\n\nPress OK to go on with the install.",
+    fullStop: "Install stopped. Nothing was written. The FM-1 stays in update mode: press Install to carry on.",
+    nodump: "The update mode did not answer the backup. Nothing was written. Replug the USB cable and press Install again.",
   },
 };
 let lang = (navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en";
@@ -862,25 +996,64 @@ const sayK = (k, arg = "") => { lastKey = k; lastArg = arg; $("status").textCont
 const say = (txt) => { lastKey = null; $("status").textContent = txt; };
 const log = (t) => { $("log").textContent += t + "\n"; };
 let image = null;
-const meta = {"version": "1.0", "product": "FM-1_910", "pkg": "../../firmware/bbl-jam-box-1.0.fwsc"};
+const meta = {"version": "1.0.1", "product": "FM-1_2212101", "pkg": "../../firmware/bbl-jam-box-1.0.1.fwsc"};
 let product = meta.product;                            // what Install writes: the site's package, or a chosen file's
 
 let writing = false, stock = null, stockFileEpoch = 0;
-const lockInstaller = (on) => { writing = on; $("go").disabled = on || !image; $("stock-go").disabled = on || !stock; $("stock-file").disabled = on; $("stock-recovery").disabled = on; $("pkg-file").disabled = on; };
+const FULL = !/^FM-1_/.test(meta.product);            // an SMK build: the full flash backup before the first write
+$("full-backup").hidden = !FULL;
+if (FULL) {                                          // (the SMK: powered by USB, recovered from its backup, not a Transporter)
+  document.querySelector('[data-t="direct"]').dataset.t = "directSmk";
+  $("brick").dataset.t = "brickSmk"; $("brick-link").hidden = true;
+  applyLang();
+}
+const lockInstaller = (on) => { writing = on; $("full-skip").disabled = on; $("go").disabled = on || !image; $("stock-go").disabled = on || !stock; $("stock-file").disabled = on; $("stock-recovery").disabled = on; $("pkg-file").disabled = on; $("ver").disabled = on; };
 window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault(); e.returnValue = t("leave"); } });
+
+// the site's packages: firmware/releases.json (newest first; this model's entries) lists every public version, so
+// one page always offers the latest and any older one (roll back); without the list, meta.pkg alone
+const MODEL = meta.product.split("_")[0];
+let loadEpoch = 0;
+async function loadPkg(url, version) {
+  const epoch = ++loadEpoch;
+  image = null; $("go").disabled = true;
+  try {
+    const r = await fetch(url, { cache: "no-cache" });   // always ask the server: a new build keeps the name
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    const pkg = new Uint8Array(await r.arrayBuffer()), id = productOf(pkg);
+    if (epoch !== loadEpoch) return;                   // (another version or a file was chosen meanwhile)
+    if (id.split("_")[0] !== MODEL) { sayK("badpkg"); return; }
+    image = logicalImage(pkg);
+    product = id;
+    say(`BBL JAM BOX ${version}`);
+    $("go").disabled = writing;
+  } catch (e) { if (epoch === loadEpoch) sayK("loadfail", e.message); }
+}
 
 (async () => {
   if (!navigator.requestMIDIAccess) { sayK("nomidi"); return; }
+  if (!meta.pkg) { $("file-box").open = true; sayK("fileFirst"); return; }   // (no package on the site: from a file only)
+  const dir = meta.pkg.replace(/[^/]*$/, "");
+  let rel = [];
   try {
-    const r = await fetch(meta.pkg, { cache: "no-cache" });   // always ask the server: a new build keeps the name
-    if (!r.ok) throw new Error(`${meta.pkg}: HTTP ${r.status}`);
-    const pkg = new Uint8Array(await r.arrayBuffer());
-    if (productOf(pkg) !== meta.product) { sayK("badpkg"); return; }
-    if (product !== meta.product) return;              // (a file was chosen meanwhile: that one stays)
-    image = logicalImage(pkg);
-    say(`BBL JAM BOX ${meta.version}`);
-    $("go").disabled = writing;
-  } catch (e) { sayK("loadfail", e.message); }
+    const r = await fetch(dir + "releases.json", { cache: "no-cache" });
+    if (r.ok) rel = (await r.json()).filter((e) => e.model === MODEL && e.pkg);
+  } catch (e) { rel = []; }
+  if (!rel.length) { await loadPkg(meta.pkg, meta.version); return; }
+  const sel = $("ver"), tab = $("vers");
+  rel.forEach((e, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = e.v + (i === 0 ? t("verLatest") : ""); sel.append(o);
+    const tr = tab.insertRow(), a = document.createElement("a");
+    tr.insertCell().textContent = e.v + (e.date ? ` (${e.date})` : "");
+    tr.insertCell().textContent = e.notes || "";
+    a.href = dir + e.pkg; a.download = e.pkg; a.dataset.t = "dl"; tr.insertCell().append(a);
+  });
+  applyLang();
+  $("lang").addEventListener("click", () => { sel.options[0].textContent = rel[0].v + t("verLatest"); });
+  $("ver-row").hidden = $("vers-box").hidden = false;
+  sel.addEventListener("change", () => { if (!writing) { const e = rel[+sel.value]; loadPkg(dir + e.pkg, e.v); } });
+  await loadPkg(dir + rel[0].pkg, rel[0].v);
 })();
 
 $("go").addEventListener("click", async () => {
@@ -901,12 +1074,13 @@ $("go").addEventListener("click", async () => {
       if (k === "reboot") sayK("reboot");
       if (k === "done") { $("bar").value = 100; sayK("done"); }
     };
+    const backup = FULL && !$("full-skip").checked ? (dev) => fullBackup(up, dev) : null;
     const ota = await up.find((id) => /^ota-/i.test(id.model));
     if (ota) {
       ota.link.close();
-      sayK((await up.resume(image, step, product)) ? "done" : "stopped");
+      sayK((await up.resume(image, step, product, backup)) ? "done" : "stopped");
     } else {
-      await up.install(image, product, step);
+      await up.install(image, product, step, backup);
     }
   } catch (e) {
     if (e && e.code && TEXT[lang][e.code]) sayK(e.code, e.detail || "");
@@ -916,14 +1090,37 @@ $("go").addEventListener("click", async () => {
   lockInstaller(false);
 });
 
-// a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_9xx), never the official
+// the SMK's full flash backup, from its update loader before anything is written: two reads, equal, the size,
+// the calibration mark where it belongs (tools/smk_backup.py's checks); saved as a download, then the user says go
+const FLASH = 0x100000, TRIM_OFF = 0xC1224, TRIM = "trimdat";
+async function fullBackup(up, dev) {
+  const a = await up.readFlash(dev.link, FLASH, (d, n) => { sayK("full1", `${Math.round(d / n * 100)}%`); $("bar").value = d / n * 50; });
+  const b = await up.readFlash(dev.link, FLASH, (d, n) => { sayK("full2", `${Math.round(d / n * 100)}%`); $("bar").value = 50 + d / n * 50; });
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", a)), (x) => x.toString(16).padStart(2, "0")).join("");
+  const same = a.length === b.length && a.every((x, i) => x === b[i]);
+  const mark = String.fromCharCode(...a.subarray(TRIM_OFF, TRIM_OFF + TRIM.length));
+  log(`backup: sha256 ${sha}, reads ${same ? "equal" : "DIFFERENT"}, calibration mark ${JSON.stringify(mark)}`);
+  if (!same || mark !== TRIM) { const e = new Error("backup check failed"); e.code = "fullBad"; throw e; }
+  const name = `${meta.product.split("_")[0].replace(/\s+/g, "-")}-full-backup-${new Date().toISOString().slice(0, 10)}-${sha.slice(0, 8)}.bin`;
+  const url = URL.createObjectURL(new Blob([a], { type: "application/octet-stream" }));
+  const el = document.createElement("a"); el.href = url; el.download = name;
+  document.body.append(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  sayK("fullSaved", name);
+  log(`backup saved: ${name}`);
+  $("bar").value = 0;
+  await new Promise((r) => setTimeout(r, 1500));      // (the download starts before the question)
+  if (!confirm(t("fullConfirm").replace("{f}", name))) { const e = new Error("stopped after the backup"); e.code = "fullStop"; throw e; }
+}
+
+// a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_2212xyz, older FM-1_9xx), never the official
 // firmware (that has its own section, with the backup); Install then writes it instead of the site's package
 $("pkg-file").addEventListener("change", async () => {
   const file = $("pkg-file").files[0];
   if (!file || writing) return;
   try {
     const pkg = new Uint8Array(await file.arrayBuffer()), id = productOf(pkg);
-    if (file.size === STOCK_V15_SIZE || !/^FM-1_9\d\d$/.test(id)) throw new Error(file.name);
+    if (file.size === STOCK_V15_SIZE || !/^FM-1_(?:2212\d{3}|9\d\d)$/.test(id)) throw new Error(file.name);
+    loadEpoch++;                                       // (a version still loading does not replace it)
     image = logicalImage(pkg);
     product = id;
     sayK("fileReady", file.name);

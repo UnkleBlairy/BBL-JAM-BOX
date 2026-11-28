@@ -47,6 +47,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visibl
 .tick { display: flex; align-items: flex-start; gap: 8px; }
 input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 .small { font-size: 14px; color: #555; }
+select { font: inherit; letter-spacing: inherit; color: #000; padding: 4px 8px; border-radius: 8px; border: 2px solid #000; background: #fff; max-width: 100%; }
+.vers { width: 100%; border-collapse: collapse; font-size: 14px; }
+.vers td { padding: 6px 4px; border-top: 1px solid #ccc; vertical-align: top; }
+.vers td:first-child { white-space: nowrap; }
 progress { display: block; width: 100%; height: 12px; margin: 18px 0 0; appearance: none; -webkit-appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: #333; }
 progress::-webkit-progress-bar { background: #333; }
 progress::-webkit-progress-value { background: var(--t5); }
@@ -81,8 +85,15 @@ footer nav a { margin: 0 8px; color: #fff; }
     <p class="small" data-t="fullIntro"></p>
     <p class="small"><label class="tick"><input id="full-skip" type="checkbox"> <span data-t="fullSkip"></span></label></p>
   </div>
+  <p id="ver-row" hidden><label><span data-t="verLabel"></span> <select id="ver"></select></label></p>
   <p><button id="go" class="go" disabled data-t="install"></button></p>
 </section>
+
+<details class="pop c2" id="vers-box" hidden>
+  <summary data-t="allTitle"></summary>
+  <p class="small" data-t="allHelp"></p>
+  <table class="vers" id="vers"></table>
+</details>
 
 <details class="pop c3" id="file-box">
   <summary data-t="fileTitle"></summary>
@@ -877,6 +888,8 @@ const TEXT = {
     intro: "FM-1 を USB で接続してください。（Chrome か Edge で使えます）",
     warn: "書き込み中は USB を抜かないでください。",
     install: "インストール", other: "English",
+    verLabel: "バージョン", verLatest: "（最新）", allTitle: "すべてのバージョン（以前に戻す）",
+    allHelp: "上の「バージョン」で選ぶと、そのバージョンをインストールします。ファイルのダウンロードもできます。", dl: "ダウンロード",
     fileTitle: "ファイルからインストール（メンバー先行版など）",
     fileHelp: "受け取った BBL JAM BOX の .fwsc ファイルを選び、上の「インストール」を押してください。ファイルはこのブラウザ内で確認され、サーバーには送られません。",
     fileFirst: "下の「ファイルからインストール」で、受け取った .fwsc ファイルを選んでください。",
@@ -923,6 +936,8 @@ const TEXT = {
     intro: "Connect the FM-1 by USB. (Works in Chrome or Edge.)",
     warn: "Do not unplug the USB cable while writing.",
     install: "Install", other: "日本語",
+    verLabel: "Version", verLatest: " (latest)", allTitle: "All versions (roll back)",
+    allHelp: "Pick one under Version above and press Install to put it on, or download the file.", dl: "Download",
     fileTitle: "Install from a file (members' previews)",
     fileHelp: "Choose the BBL JAM BOX .fwsc file you were given, then press Install above. The browser checks the file itself; it is not sent anywhere.",
     fileFirst: "Choose the .fwsc file you were given in \"Install from a file\" below.",
@@ -992,22 +1007,53 @@ if (FULL) {                                          // (the SMK: powered by USB
   $("brick").dataset.t = "brickSmk"; $("brick-link").hidden = true;
   applyLang();
 }
-const lockInstaller = (on) => { writing = on; $("full-skip").disabled = on; $("go").disabled = on || !image; $("stock-go").disabled = on || !stock; $("stock-file").disabled = on; $("stock-recovery").disabled = on; $("pkg-file").disabled = on; };
+const lockInstaller = (on) => { writing = on; $("full-skip").disabled = on; $("go").disabled = on || !image; $("stock-go").disabled = on || !stock; $("stock-file").disabled = on; $("stock-recovery").disabled = on; $("pkg-file").disabled = on; $("ver").disabled = on; };
 window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault(); e.returnValue = t("leave"); } });
+
+// the site's packages: firmware/releases.json (newest first; this model's entries) lists every public version, so
+// one page always offers the latest and any older one (roll back); without the list, meta.pkg alone
+const MODEL = meta.product.split("_")[0];
+let loadEpoch = 0;
+async function loadPkg(url, version) {
+  const epoch = ++loadEpoch;
+  image = null; $("go").disabled = true;
+  try {
+    const r = await fetch(url, { cache: "no-cache" });   // always ask the server: a new build keeps the name
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    const pkg = new Uint8Array(await r.arrayBuffer()), id = productOf(pkg);
+    if (epoch !== loadEpoch) return;                   // (another version or a file was chosen meanwhile)
+    if (id.split("_")[0] !== MODEL) { sayK("badpkg"); return; }
+    image = logicalImage(pkg);
+    product = id;
+    say(`BBL JAM BOX ${version}`);
+    $("go").disabled = writing;
+  } catch (e) { if (epoch === loadEpoch) sayK("loadfail", e.message); }
+}
 
 (async () => {
   if (!navigator.requestMIDIAccess) { sayK("nomidi"); return; }
   if (!meta.pkg) { $("file-box").open = true; sayK("fileFirst"); return; }   // (no package on the site: from a file only)
+  const dir = meta.pkg.replace(/[^/]*$/, "");
+  let rel = [];
   try {
-    const r = await fetch(meta.pkg, { cache: "no-cache" });   // always ask the server: a new build keeps the name
-    if (!r.ok) throw new Error(`${meta.pkg}: HTTP ${r.status}`);
-    const pkg = new Uint8Array(await r.arrayBuffer());
-    if (productOf(pkg) !== meta.product) { sayK("badpkg"); return; }
-    if (product !== meta.product) return;              // (a file was chosen meanwhile: that one stays)
-    image = logicalImage(pkg);
-    say(`BBL JAM BOX ${meta.version}`);
-    $("go").disabled = writing;
-  } catch (e) { sayK("loadfail", e.message); }
+    const r = await fetch(dir + "releases.json", { cache: "no-cache" });
+    if (r.ok) rel = (await r.json()).filter((e) => e.model === MODEL && e.pkg);
+  } catch (e) { rel = []; }
+  if (!rel.length) { await loadPkg(meta.pkg, meta.version); return; }
+  const sel = $("ver"), tab = $("vers");
+  rel.forEach((e, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = e.v + (i === 0 ? t("verLatest") : ""); sel.append(o);
+    const tr = tab.insertRow(), a = document.createElement("a");
+    tr.insertCell().textContent = e.v + (e.date ? ` (${e.date})` : "");
+    tr.insertCell().textContent = e.notes || "";
+    a.href = dir + e.pkg; a.download = e.pkg; a.dataset.t = "dl"; tr.insertCell().append(a);
+  });
+  applyLang();
+  $("lang").addEventListener("click", () => { sel.options[0].textContent = rel[0].v + t("verLatest"); });
+  $("ver-row").hidden = $("vers-box").hidden = false;
+  sel.addEventListener("change", () => { if (!writing) { const e = rel[+sel.value]; loadPkg(dir + e.pkg, e.v); } });
+  await loadPkg(dir + rel[0].pkg, rel[0].v);
 })();
 
 $("go").addEventListener("click", async () => {
@@ -1066,7 +1112,7 @@ async function fullBackup(up, dev) {
   if (!confirm(t("fullConfirm").replace("{f}", name))) { const e = new Error("stopped after the backup"); e.code = "fullStop"; throw e; }
 }
 
-// a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_9xx), never the official
+// a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_2212xyz, older FM-1_9xx), never the official
 // firmware (that has its own section, with the backup); Install then writes it instead of the site's package
 $("pkg-file").addEventListener("change", async () => {
   const file = $("pkg-file").files[0];
@@ -1074,6 +1120,7 @@ $("pkg-file").addEventListener("change", async () => {
   try {
     const pkg = new Uint8Array(await file.arrayBuffer()), id = productOf(pkg);
     if (file.size === STOCK_V15_SIZE || !/^SMK-37 Elite_9\d\d$/.test(id)) throw new Error(file.name);
+    loadEpoch++;                                       // (a version still loading does not replace it)
     image = logicalImage(pkg);
     product = id;
     sayK("fileReady", file.name);

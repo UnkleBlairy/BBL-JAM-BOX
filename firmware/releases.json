@@ -1,0 +1,12 @@
+[
+  {"model": "FM-1", "v": "1.0.1", "date": "2026-11-28", "pkg": "bbl-jam-box-1.0.1.fwsc",
+   "notes": "Same as 1.0, with its own FM-1 number for The Firmware Hub."},
+  {"model": "FM-1", "v": "1.0", "date": "2026-11-27", "pkg": "bbl-jam-box-1.0.fwsc",
+   "notes": "0.9 for everyone: slides, VERB reverb, ALL, FX LFOs, live knobs, MIX meters, second core. Hold OCT- and turn a knob to clear its automation."},
+  {"model": "FM-1", "v": "0.6.1 beta", "date": "2026-11-06", "pkg": "bbl-jam-box-0.6.1-beta.fwsc",
+   "notes": "SCRUB, crossfader, CRUSH, the BBL Fader app, a cleaner sound."},
+  {"model": "SMK-37 Elite", "v": "1.0", "date": "2026-11-27", "pkg": "bbl-jam-box-smk37-elite-1.0.fwsc",
+   "notes": "First public SMK-37 Elite build. The installer backs up the whole keyboard first."},
+  {"model": "SMK-37 Pro", "v": "1.0", "date": "2026-11-28", "pkg": "bbl-jam-box-smk37-1.0.fwsc",
+   "notes": "First SMK-37 Pro build."}
+]
