@@ -310,14 +310,14 @@ async function fullBackup(up, dev) {
   if (!confirm(t("fullConfirm").replace("{f}", name))) { const e = new Error("stopped after the backup"); e.code = "fullStop"; throw e; }
 }
 
-// a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_9xx), never the official
+// a BBL JAM BOX package chosen by hand (a members' preview): any BBL JAM BOX identity (FM-1_2212xyz, older FM-1_9xx), never the official
 // firmware (that has its own section, with the backup); Install then writes it instead of the site's package
 $("pkg-file").addEventListener("change", async () => {
   const file = $("pkg-file").files[0];
   if (!file || writing) return;
   try {
     const pkg = new Uint8Array(await file.arrayBuffer()), id = productOf(pkg);
-    if (file.size === STOCK_V15_SIZE || !/^FM-1_9\d\d$/.test(id)) throw new Error(file.name);
+    if (file.size === STOCK_V15_SIZE || !/^FM-1_(?:2212\d{3}|9\d\d)$/.test(id)) throw new Error(file.name);
     image = logicalImage(pkg);
     product = id;
     sayK("fileReady", file.name);

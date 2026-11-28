@@ -52,8 +52,8 @@ def main(pkg, version, out, bundle=True):
     pkg, out = Path(pkg), Path(out)
     raw = pkg.read_bytes()
     product = product_of(raw)
-    if not re.fullmatch(r"(FM-1|SMK-37 Pro|SMK-37 Elite)_9\d\d", product):
-        raise SystemExit(f"{pkg}: identity {product!r} is not a Felucca package (FM-1_9xx, SMK-37 Pro_9xx, SMK-37 Elite_9xx)")
+    if not re.fullmatch(r"FM-1_2212\d{3}|(FM-1|SMK-37 Pro|SMK-37 Elite)_9\d\d", product):
+        raise SystemExit(f"{pkg}: identity {product!r} is not a BBL JAM BOX package (FM-1_2212xyz, FM-1_9xx, SMK-37 Pro_9xx, SMK-37 Elite_9xx)")
     if b"FELUCCA-LOADER-1" not in raw:              # Felucca loader marker: never publish a package with vendor files
         raise SystemExit(f"{pkg}: no Felucca loader in it; the site ships only fm1pkg_make.py packages "
                          "(a package patched from an official one carries vendor files)")
@@ -71,7 +71,7 @@ def main(pkg, version, out, bundle=True):
     if model != "FM-1":                             # (an SMK build's page: its model's name, no way back to the FM-1's V15)
         for a, b in (("const t = (k) => TEXT[lang][k];", f'const t = (k) => TEXT[lang][k].replace(/FM-1/g, "{model}");'),
                      ('<details class="pop c1">', '<details class="pop c1" style="display:none">'),
-                     ("/^FM-1_9\\d\\d$/", f"/^{model}_9\\d\\d$/"),
+                     ("/^FM-1_(?:2212\\d{3}|9\\d\\d)$/", f"/^{model}_9\\d\\d$/"),
                      ("M-VAVE and FM-1 are trademarks", f"M-VAVE and {model} are trademarks")):
             if html.count(a) != 1:
                 raise SystemExit(f"index_pkg.html: {a!r} must be there once; update make_site.py")
