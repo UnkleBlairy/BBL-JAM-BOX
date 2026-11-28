@@ -1,9 +1,15 @@
 {
   "what": "A 6-track groovebox for jamming, in the style of Digitone and Model:Cycles: FM drums and synth, 808 drums, a mono synth and a sampler, with p-locks, slides, LFOs and live recording.",
   "author": "Blairy (blairysbeatlab)",
-  "kinds": "groove",
+  "kinds": [
+    "groove"
+  ],
   "image": "assets/fmhub.png",
   "color": "#FF5A36",
   "sounds": "none",
-  "verify": "hub-40d75087"
+  "verify": "hub-40d75087",
+  "smk37": {
+    "what": "A 6-track groovebox for the SMK-37 Elite: FM drums and synth, 808 drums, a mono synth and a sampler, with p-locks, slides, LFOs and live recording, the faders as macros. The installer backs up the whole keyboard first.",
+    "install": "https://unkleblairy.github.io/BBL-JAM-BOX/elite/"
+  }
 }
