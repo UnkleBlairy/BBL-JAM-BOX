@@ -4,5 +4,6 @@
   "kinds": "groove",
   "image": "assets/fmhub.png",
   "color": "#FF5A36",
-  "sounds": "none"
+  "sounds": "none",
+  "verify": "hub-40d75087"
 }
