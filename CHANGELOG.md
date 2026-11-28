@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-11-28, FM-1)
+
+The same as 1.0, with BBL JAM BOX's own FM-1 number (FM-1_2212101) so The Firmware Hub can tell it from Felucca.
+Tested on a real FM-1: installed over 1.0, back to the official V15, and installed again from V15.
+
 ## 1.0 (2026-11-27, public: FM-1 and SMK-37 Elite)
 
 Version 1: everything from the members' 0.9 beta, now for everyone, plus fixes from members' reports. If you are coming

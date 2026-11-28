@@ -162,3 +162,5 @@ the CPU test readouts (above).
 - SMK-37 Elite: MIDI in and sync over USB not checked yet (Blair, next time).
 - Elite TRS to FM-1 TRS not checked: the Elite's jack is an OUT and this build has no driver for it (FELUCCA_UART 0,
   UART1 TX on PC7 per felucca.c's Pro note; pin not confirmed on the Elite), so it must be built first. The FM-1's is an IN.
+
+- 2026-11-28 FM-1 release identity FM-1_2212xyz (c4422f4, The Firmware Hub asks for its own number): FM-1 only, tested on the FM-1 (1.0.1: over 1.0, back to V15, again from V15). Elite/Pro keep SMK-37 *_9xy. Fork and Mega: no FM-1 package identity of this kind, skip.

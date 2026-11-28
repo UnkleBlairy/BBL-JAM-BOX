@@ -30,6 +30,7 @@ Who has what. `CHANGELOG.md` is the friendly version for users; this is the behi
 | 0.9 beta | Members | 2026-11-16 | FM-1_909 | Slides, VERB reverb, ALL, FX LFOs, live knobs, knob smoothing, MIX meters, second core, manual | Cleaner output and mix, no pops on saves, FM SYN MIX clicks, FM PERC DC |
 | 0.9 beta (Elite) | Members | 2026-11-16 | SMK-37 Elite_909 | First SMK-37 Elite build: the same 0.9, Elite controls; installer backs up the whole keyboard first (site /elite/, from a file only) | |
 | 1.0 | Public (FM-1 + Elite) | 2026-11-27 | FM-1_910 / SMK-37 Elite_910 | 0.9 for everyone; hold OCT- + knob clears that knob's automation | OCT- double clear kept the octave down; fixes untested on hardware at release |
+| 1.0.1 | Public (FM-1, The Firmware Hub) | 2026-11-28 | FM-1_2212101 | Same as 1.0, own FM-1 number for The Firmware Hub | |
 
 Public users jump from 0.2 to 0.6.1, so the public changelog has to cover 0.3 to 0.6 as well.
 
